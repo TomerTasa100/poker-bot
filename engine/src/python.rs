@@ -9,7 +9,8 @@ use pyo3::types::PyDict;
 
 use crate::buckets::{self, Buckets};
 use crate::cards::{card_name, card_set, category, parse_card, strength, Card, CATEGORIES, DECK_SIZE};
-use crate::game::{Action, Hand};
+use crate::game::{Action, Ante, Blinds, Hand};
+use crate::icm;
 use crate::lbr::{self, Moves};
 use crate::kuhn;
 use crate::leduc;
@@ -40,15 +41,25 @@ struct PyHand(Hand);
 
 #[pymethods]
 impl PyHand {
+    /// `ante` is posted by every player. `big_blind_ante` is posted by the big blind for
+    /// the whole table. A hand has at most one of the two.
     #[new]
-    #[pyo3(signature = (stacks, deck, small_blind=1, big_blind=2))]
+    #[pyo3(signature = (stacks, deck, small_blind=1, big_blind=2, ante=0, big_blind_ante=0))]
     fn new(
         stacks: Vec<u32>,
         deck: Vec<String>,
         small_blind: u32,
         big_blind: u32,
+        ante: u32,
+        big_blind_ante: u32,
     ) -> PyResult<Self> {
-        Hand::new(&stacks, small_blind, big_blind, &parse_cards(&deck)?)
+        let ante = match (ante, big_blind_ante) {
+            (0, 0) => Ante::None,
+            (chips, 0) => Ante::Each(chips),
+            (0, chips) => Ante::BigBlind(chips),
+            _ => return Err(PyValueError::new_err("give ante or big_blind_ante, not both")),
+        };
+        Hand::with_ante(&stacks, Blinds { small: small_blind, big: big_blind, ante }, &parse_cards(&deck)?)
             .map(PyHand)
             .map_err(PyValueError::new_err)
     }
@@ -209,6 +220,21 @@ fn solve_kuhn(
         return Err(PyValueError::new_err("Kuhn is played here by 2 to 4 players"));
     }
     Ok(py.detach(|| kuhn::solve_kuhn(players, deals, blocks.max(1), threads, seed)))
+}
+
+/// What each stack is worth in prize money, by the Independent Chip Model. `prizes` runs
+/// from first place down, and places without a prize may be left out.
+#[pyfunction]
+#[pyo3(name = "icm")]
+fn icm_values(stacks: Vec<u32>, prizes: Vec<f64>) -> PyResult<Vec<f64>> {
+    icm::values(&stacks, &prizes).map_err(PyValueError::new_err)
+}
+
+/// The same after a hand that may have knocked players out, given the stacks before it and
+/// after it. Of two players knocked out together, the one who began with more places higher.
+#[pyfunction]
+fn icm_after_hand(before: Vec<u32>, after: Vec<u32>, prizes: Vec<f64>) -> PyResult<Vec<f64>> {
+    icm::values_after_hand(&before, &after, &prizes).map_err(PyValueError::new_err)
 }
 
 struct Abstraction {
@@ -506,6 +532,8 @@ fn holdem(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(build_buckets, module)?)?;
     module.add_function(wrap_pyfunction!(solve_leduc, module)?)?;
     module.add_function(wrap_pyfunction!(solve_kuhn, module)?)?;
+    module.add_function(wrap_pyfunction!(icm_values, module)?)?;
+    module.add_function(wrap_pyfunction!(icm_after_hand, module)?)?;
     let deck: Vec<String> = (0..DECK_SIZE as Card).map(card_name).collect();
     module.add("DECK", deck)
 }

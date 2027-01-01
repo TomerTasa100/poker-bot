@@ -8,11 +8,14 @@
 //! trained strategy can be beaten, and `leduc` and `kuhn` are small games for testing the
 //! trainer.
 //!
+//! `icm` turns tournament chips into shares of the prize money.
+//!
 //! `python` exposes all of it to Python and holds no logic of its own.
 
 pub mod buckets;
 pub mod cards;
 pub mod game;
+pub mod icm;
 pub mod kuhn;
 pub mod lbr;
 pub mod leduc;

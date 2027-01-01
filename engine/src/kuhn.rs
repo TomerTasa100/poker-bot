@@ -5,7 +5,7 @@
 
 use std::collections::HashMap;
 
-use crate::game::{Action, MAX_PLAYERS};
+use crate::game::{Action, Dead, MAX_PLAYERS};
 use crate::mccfr::{Budget, TableDeal, Trainer};
 use crate::random::Rng;
 use crate::tree::{TableEnd, Tree};
@@ -21,7 +21,7 @@ fn kuhn_tree(players: usize) -> (Tree, Vec<String>) {
     let mut histories = Vec::new();
     let mut paid = [0; MAX_PLAYERS];
     paid[..players].fill(ANTE);
-    grow(&mut tree, &mut histories, String::new(), TableEnd { paid, folded: 0 });
+    grow(&mut tree, &mut histories, String::new(), TableEnd { paid, dead: Dead::default(), folded: 0 });
     (tree, histories)
 }
 

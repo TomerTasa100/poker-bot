@@ -35,6 +35,35 @@ pub struct LegalActions {
     pub raise: Option<(u32, u32)>,
 }
 
+/// Chips posted before the cards, besides the blinds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Ante {
+    #[default]
+    None,
+    /// Every player posts this much.
+    Each(u32),
+    /// The big blind alone posts this much for the whole table, as in most tournaments
+    /// today. All of it is in the main pot, so even the shortest stack can win it.
+    BigBlind(u32),
+}
+
+/// What a hand costs before it starts. Antes are posted first, so a player too short for
+/// both pays the ante in full and the blind with what is left.
+#[derive(Clone, Copy, Debug)]
+pub struct Blinds {
+    pub small: u32,
+    pub big: u32,
+    pub ante: Ante,
+}
+
+/// Chips that one seat put in for everyone. They belong to the main pot, and do not count
+/// towards what that seat can win from the others.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Dead {
+    pub seat: usize,
+    pub chips: u32,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct Pot {
     pub amount: u32,
@@ -52,8 +81,10 @@ pub struct Hand {
     stacks: [u32; MAX_PLAYERS],
     /// Chips put in during this betting round.
     bets: [u32; MAX_PLAYERS],
-    /// Chips put in during the whole hand, this round included.
+    /// Chips put in during the whole hand, this round included, but not `dead`.
     paid: [u32; MAX_PLAYERS],
+    /// The big blind's ante for the table.
+    dead: Dead,
     /// Largest raise of this round so far. The next raise must be at least as big.
     last_raise: u32,
     // Sets of seats, one bit per seat.
@@ -75,6 +106,12 @@ impl Hand {
         big_blind: u32,
         deck: &[Card],
     ) -> Result<Hand, String> {
+        Hand::with_ante(stacks, Blinds { small: small_blind, big: big_blind, ante: Ante::None }, deck)
+    }
+
+    /// As `new`, with antes.
+    pub fn with_ante(stacks: &[u32], blinds: Blinds, deck: &[Card]) -> Result<Hand, String> {
+        let Blinds { small: small_blind, big: big_blind, ante } = blinds;
         let players = stacks.len();
         if !(MIN_PLAYERS..=MAX_PLAYERS).contains(&players) {
             return Err(format!("a table has 2 to 9 players, not {players}"));
@@ -106,6 +143,7 @@ impl Hand {
             stacks: [0; MAX_PLAYERS],
             bets: [0; MAX_PLAYERS],
             paid: [0; MAX_PLAYERS],
+            dead: Dead::default(),
             last_raise: big_blind,
             folded: 0,
             waiting: 0,
@@ -120,6 +158,19 @@ impl Hand {
         hand.board.copy_from_slice(&deck[players * 2..needed]);
 
         let (small, big) = if players == 2 { (1, 0) } else { (0, 1) };
+        match ante {
+            Ante::None => {}
+            Ante::Each(chips) => {
+                (0..players).for_each(|seat| hand.put_in(seat, chips));
+                // An ante is not a bet: nobody gets to call less because of it.
+                hand.bets = [0; MAX_PLAYERS];
+            }
+            Ante::BigBlind(chips) => {
+                let chips = chips.min(hand.stacks[big]);
+                hand.stacks[big] -= chips;
+                hand.dead = Dead { seat: big, chips };
+            }
+        }
         hand.put_in(small, small_blind);
         hand.put_in(big, big_blind);
         hand.waiting = hand.can_bet();
@@ -168,7 +219,7 @@ impl Hand {
 
     /// All the chips in the middle, bets of this round included.
     pub fn pot(&self) -> u32 {
-        self.paid.iter().sum()
+        self.paid.iter().sum::<u32>() + self.dead.chips
     }
 
     /// What the player to act may do. Must not be called once the hand is over.
@@ -244,7 +295,12 @@ impl Hand {
                 strengths[seat] = strength(board | card_set(&self.hole[seat]));
             }
         }
-        Ok(settle(self.players, &self.paid, self.folded, &strengths))
+        Ok(settle(self.players, &self.paid, self.dead, self.folded, &strengths))
+    }
+
+    /// The big blind's ante for the table, which `paid` leaves out.
+    pub fn dead(&self) -> Dead {
+        self.dead
     }
 
     /// Chips each seat put in during the whole hand.
@@ -258,7 +314,7 @@ impl Hand {
     }
 
     fn pot_layers(&self) -> impl Iterator<Item = (u32, u16)> {
-        pot_layers(self.players, &self.paid, self.folded)
+        pot_layers(self.players, &self.paid, self.dead, self.folded)
     }
 
     fn in_hand(&self) -> u16 {
@@ -356,16 +412,18 @@ impl Hand {
 pub fn settle(
     players: usize,
     paid: &[u32; MAX_PLAYERS],
+    dead: Dead,
     folded: u16,
     strengths: &[u32; MAX_PLAYERS],
 ) -> [i32; MAX_PLAYERS] {
     let mut payoffs = paid.map(|paid| -(paid as i32));
+    payoffs[dead.seat] -= dead.chips as i32;
     let in_hand = ((1 << players) - 1) & !folded;
     if in_hand.count_ones() == 1 {
-        payoffs[in_hand.trailing_zeros() as usize] += paid.iter().sum::<u32>() as i32;
+        payoffs[in_hand.trailing_zeros() as usize] += (paid.iter().sum::<u32>() + dead.chips) as i32;
         return payoffs;
     }
-    for (amount, seats) in pot_layers(players, paid, folded) {
+    for (amount, seats) in pot_layers(players, paid, dead, folded) {
         let best = seats_in(seats).map(|seat| strengths[seat]).max().unwrap_or(0);
         let winners = seats_in(seats)
             .filter(|&seat| strengths[seat] == best)
@@ -382,9 +440,18 @@ pub fn settle(
 }
 
 /// The pots as (chips, seats that can win them), main pot first.
-fn pot_layers(players: usize, paid: &[u32; MAX_PLAYERS], folded: u16) -> impl Iterator<Item = (u32, u16)> {
-    let mut layers = [(0, 0); MAX_PLAYERS];
+fn pot_layers(
+    players: usize,
+    paid: &[u32; MAX_PLAYERS],
+    dead: Dead,
+    folded: u16,
+) -> impl Iterator<Item = (u32, u16)> {
+    let mut layers = [(0, 0); MAX_PLAYERS + 1];
     let mut count = 0;
+    if dead.chips > 0 {
+        layers[0] = (dead.chips, ((1 << players) - 1) & !folded);
+        count = 1;
+    }
     let mut level = 0;
     while let Some(next) = paid.iter().copied().filter(|&paid| paid > level).min() {
         let mut amount = 0;

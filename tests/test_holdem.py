@@ -61,6 +61,11 @@ class AgainstPokerKit(unittest.TestCase):
         self.assertEqual(seen["hands"], 1000)
         self.assertGreater(seen["showdowns with side pots"], 100)
 
+    def test_a_thousand_random_hands_with_antes(self):
+        seen, mismatches = compare_many(range(1000), antes=True)
+        self.assertEqual(mismatches, [])
+        self.assertEqual(seen["hands"], 1000)
+
 
 if __name__ == "__main__":
     unittest.main()

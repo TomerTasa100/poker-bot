@@ -5,7 +5,7 @@
 //! every amount in it is a legal one and its payoffs are the engine's.
 
 use crate::buckets::BUCKETS;
-use crate::game::{settle, Action, Hand, MAX_PLAYERS};
+use crate::game::{settle, Action, Blinds, Dead, Hand, MAX_PLAYERS};
 
 /// Marks a child that ends the hand: the rest of the number is a place in `terminals`.
 pub const TERMINAL: u32 = 1 << 31;
@@ -56,6 +56,7 @@ pub struct Terminal {
 #[derive(Clone, Copy)]
 pub struct TableEnd {
     pub paid: [u32; MAX_PLAYERS],
+    pub dead: Dead,
     /// One bit per seat.
     pub folded: u16,
 }
@@ -97,10 +98,10 @@ impl Tree {
 
     /// The hold'em tree of a table with these stacks, which may differ. Seats are those of
     /// `Hand`. It grows very fast with the players and the stacks: see README.md.
-    pub fn holdem_table(stacks: &[u32], small_blind: u32, big_blind: u32, sizes: &BetSizes) -> Result<Tree, String> {
+    pub fn holdem_table(stacks: &[u32], blinds: Blinds, sizes: &BetSizes) -> Result<Tree, String> {
         let mut tree = Tree::for_table(stacks.len(), BUCKETS);
         let deck: Vec<u8> = (0..stacks.len() as u8 * 2 + 5).collect();
-        let hand = Hand::new(stacks, small_blind, big_blind, &deck)?;
+        let hand = Hand::with_ante(stacks, blinds, &deck)?;
         tree.grow(&hand, 0, sizes);
         Ok(tree)
     }
@@ -118,7 +119,7 @@ impl Tree {
     fn grow(&mut self, hand: &Hand, raises: usize, sizes: &BetSizes) -> u32 {
         let Some(seat) = hand.player_to_act() else {
             if self.table {
-                return self.add_end(TableEnd { paid: *hand.paid(), folded: hand.folded() });
+                return self.add_end(TableEnd { paid: *hand.paid(), dead: hand.dead(), folded: hand.folded() });
             }
             let showdown = !hand.has_folded(0) && !hand.has_folded(1);
             let chips = if showdown { hand.pot() / 2 } else { 0 } as f32;
@@ -211,7 +212,7 @@ impl Tree {
     /// Chips each seat wins at the end of a hand at a table. `strengths` ranks the hands.
     pub fn table_payoffs(&self, terminal: u32, strengths: &[u32; MAX_PLAYERS]) -> [i32; MAX_PLAYERS] {
         let end = &self.ends[(terminal ^ TERMINAL) as usize];
-        settle(self.players, &end.paid, end.folded, strengths)
+        settle(self.players, &end.paid, end.dead, end.folded, strengths)
     }
 
     /// Rows in a strategy table: one for each decision point and bucket.
@@ -224,6 +225,7 @@ impl Tree {
 mod tests {
     use super::*;
     use crate::cards::{card_set, strength, Card};
+    use crate::game::Ante;
     use crate::random::Rng;
 
     #[test]
@@ -271,6 +273,8 @@ mod tests {
         assert!(showdowns > 2000);
     }
 
+    const NO_ANTE: Blinds = Blinds { small: 1, big: 2, ante: Ante::None };
+
     fn size(tree: &Tree) -> (usize, usize) {
         (tree.nodes.len(), tree.slots)
     }
@@ -279,7 +283,7 @@ mod tests {
     #[test]
     fn tables_have_the_sizes_counted_elsewhere() {
         let sizes = BetSizes::default();
-        let table = |stacks: &[u32], sizes| size(&Tree::holdem_table(stacks, 1, 2, sizes).unwrap());
+        let table = |stacks: &[u32], sizes| size(&Tree::holdem_table(stacks, NO_ANTE, sizes).unwrap());
         assert_eq!(table(&[200; 2], &sizes), size(&Tree::holdem(200, 1, 2, &sizes)));
         assert_eq!(table(&[40; 3], &sizes), (32_590, 15_359_283));
         let short = BetSizes { preflop: vec![vec![1.0]], postflop: vec![vec![0.67]] };
@@ -295,10 +299,14 @@ mod tests {
         let mut side_pots = 0;
         for stacks in [&[7, 30][..], &[25, 9, 40], &[1, 30, 12], &[8, 30, 15, 21], &[5, 12, 3, 9, 14, 7]] {
             let players = stacks.len();
-            let tree = Tree::holdem_table(stacks, 1, 2, &sizes).unwrap();
-            for _ in 0..4_000 {
+            let antes = [Ante::None, Ante::Each(1), Ante::BigBlind(2)];
+            let trees = antes.map(|ante| {
+                let blinds = Blinds { ante, ..NO_ANTE };
+                (blinds, Tree::holdem_table(stacks, blinds, &sizes).unwrap())
+            });
+            for (blinds, tree) in trees.iter().cycle().take(6_000) {
                 rng.shuffle(&mut deck, players * 2 + 5);
-                let mut hand = Hand::new(stacks, 1, 2, &deck).unwrap();
+                let mut hand = Hand::with_ante(stacks, *blinds, &deck).unwrap();
                 let mut id = 0;
                 while id & TERMINAL == 0 {
                     let node = &tree.nodes[id as usize];

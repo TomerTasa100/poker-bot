@@ -472,6 +472,27 @@ On Kuhn the two ways measured about the same, so the reason for it is the theory
 result. The walk tries every action of every opponent, which will be too slow for a big
 tree.
 
+### Antes and prize money
+
+A hand can have an ante, from every player or from the big blind for the whole table:
+
+```python
+holdem.Hand(stacks, deck, 1, 2, ante=1)            # everyone posts 1
+holdem.Hand(stacks, deck, 1, 2, big_blind_ante=2)  # the big blind posts 2 for the table
+```
+
+`compare_pokerkit.py --antes --hands 50000` checks both kinds against PokerKit: 0 differences.
+It leaves out 216 hands in which the ante took the last chips of both blinds. There we still
+ask the others for a full big blind, and PokerKit lets them check. Antes are posted before the blinds, so a player too short for both pays the ante
+first. Some tournaments do it the other way around.
+
+In a tournament a chip is not money. `holdem.icm` gives each stack's worth in prizes by the
+Independent Chip Model, and `holdem.icm_after_hand` does the same when players were knocked
+out. With eight equal stacks and prizes of 50, 30 and 20, each stack is worth 12.5. Doubling
+up makes it 22.5, not 25, so an all-in for the whole stack needs to win 55.6% of the time to
+break even, not 50%. The model ignores position and rising blinds. The trainer does not use
+it yet.
+
 ## Files
 
 - `kuhn.py`, `leduc.py`: the rules of each game
@@ -480,7 +501,8 @@ tree.
 - `train.py`, `train_leduc.py`: run the training and print the results
 - `kuhn_table.py`: Kuhn for two to four players
 - `tests/`: check the rules and the evaluator, then the trainer
-- `engine/`: Rust. The rules: `cards.rs` ranks hands, `game.rs` plays a hand. The bot:
+- `engine/`: Rust. The rules: `cards.rs` ranks hands, `game.rs` plays a hand,
+  `icm.rs` turns tournament chips into prize money. The bot:
   `buckets.rs` groups hands, `tree.rs` builds the betting tree, `mccfr.rs` trains,
   `play.rs` runs matches, `leduc.rs` and `kuhn.rs` are the small games that test the trainer
 - `show_hand.py`, `compare_pokerkit.py`: watch the engine play, and check it

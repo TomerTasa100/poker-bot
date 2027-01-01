@@ -6,6 +6,7 @@ When the hand ends they must agree on what everyone won or lost.
 
     .venv/bin/python compare_pokerkit.py                  # 100,000 hands
     .venv/bin/python compare_pokerkit.py --hands 2000
+    .venv/bin/python compare_pokerkit.py --antes          # with an ante in every hand
 """
 
 import argparse
@@ -35,7 +36,7 @@ class Mismatch(Exception):
     pass
 
 
-def compare_hand(seed):
+def compare_hand(seed, antes=False):
     """Play one random hand in both. Returns what happened in it, for the summary."""
     rng = random.Random(seed)
     players = rng.randint(2, 9)
@@ -47,13 +48,26 @@ def compare_hand(seed):
         stacks = [rng.randint(1, rng.choice((5, 60, 400))) for _ in range(players)]
     deck = rng.sample(holdem.DECK, 2 * players + 5)
 
-    ours = holdem.Hand(stacks, deck, SMALL_BLIND, BIG_BLIND)
+    # Either every player posts an ante, or the big blind posts one for the table. PokerKit
+    # calls the first kind trimmed: a short stack can win only its own ante from each.
+    each = rng.randint(1, 3) if antes and rng.random() < 0.5 else 0
+    for_table = rng.randint(1, 4) if antes and not each else 0
+    posted = [each] * players
+    if for_table:
+        posted[1] = for_table  # the big blind: with two players PokerKit turns the seats around
+
+    ours = holdem.Hand(stacks, deck, SMALL_BLIND, BIG_BLIND, each, for_table)
+    if not ours.is_over and not any(ours.bets):
+        # The ante took the last chips of both blinds. Ours still asks the others for a full
+        # big blind, as tournament rules do. PokerKit lets them check, so the two cannot be
+        # compared.
+        return Counter({"hands": 1, "no chips left for the blinds": 1})
     theirs = NoLimitTexasHoldem.create_state(
-        AUTOMATIONS, True, 0, (SMALL_BLIND, BIG_BLIND), BIG_BLIND, stacks, players,
+        AUTOMATIONS, not for_table, posted, (SMALL_BLIND, BIG_BLIND), BIG_BLIND, stacks, players,
         full_blind_or_straddle_status=True,  # a short big blind still costs a full call
     )
     seen = Counter(hands=1)
-    log = [f"seed {seed}, stacks {stacks}, deck {' '.join(deck)}"]
+    log = [f"seed {seed}, stacks {stacks}, antes {posted}, deck {' '.join(deck)}"]
 
     def check(name, our_value, their_value):
         if our_value != their_value:
@@ -147,14 +161,14 @@ def is_forced_check(state):
     )
 
 
-def compare_many(seeds):
+def compare_many(seeds, antes=False):
     # PokerKit only warns about folding when a check is free. As an error, can_fold()
     # reports it as not allowed.
     warnings.simplefilter("error")
     seen, mismatches = Counter(), []
     for seed in seeds:
         try:
-            seen += compare_hand(seed)
+            seen += compare_hand(seed, antes)
         except Mismatch as error:
             seen["hands"] += 1
             mismatches.append(str(error))
@@ -164,6 +178,7 @@ def compare_many(seeds):
 def main():
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--hands", type=int, default=100_000)
+    parser.add_argument("--antes", action="store_true", help="an ante in every hand")
     parser.add_argument("--workers", type=int, default=12)
     args = parser.parse_args()
 
@@ -171,7 +186,7 @@ def main():
     seen, mismatches = Counter(), []
     batches = [range(i, min(i + 500, args.hands)) for i in range(0, args.hands, 500)]
     with ProcessPoolExecutor(args.workers) as pool:
-        for batch_seen, batch_mismatches in pool.map(compare_many, batches):
+        for batch_seen, batch_mismatches in pool.map(compare_many, batches, [args.antes] * len(batches)):
             seen += batch_seen
             mismatches += batch_mismatches
 
