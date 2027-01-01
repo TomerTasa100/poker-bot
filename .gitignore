@@ -1,0 +1,8 @@
+.venv/
+__pycache__/
+target/
+.DS_Store
+# Built by build_buckets.py and train_holdem.py
+data/*.bin
+# Hands played at the table
+data/*.db

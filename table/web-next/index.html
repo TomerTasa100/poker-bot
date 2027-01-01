@@ -1,0 +1,145 @@
+<!DOCTYPE html>
+<html lang="he" dir="rtl">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="color-scheme" content="light dark">
+<title>הולדם מול הבוט</title>
+<link rel="icon" href="data:,">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
+<!-- The ?v= makes a browser that kept the files of an older page fetch these again. -->
+<link rel="stylesheet" href="style.css?v=4">
+<script type="module" src="js/app.js?v=4"></script>
+</head>
+<body>
+<header class="top">
+  <h1>הולדם מול הבוט</h1>
+  <nav class="tools" aria-label="כלים">
+    <button type="button" id="historyBtn" class="ghost only-narrow">היסטוריה</button>
+    <button type="button" id="settingsBtn" class="ghost">הגדרות</button>
+  </nav>
+</header>
+
+<div id="error" class="error" role="alert" hidden>
+  <p id="errorText"></p>
+  <div class="row">
+    <button type="button" id="errorRetry" hidden>נסו שוב</button>
+    <button type="button" id="errorClose">סגירה</button>
+  </div>
+</div>
+
+<div class="layout">
+  <main class="play">
+    <section class="match" id="match" aria-label="לוח התוצאות של המשחק">
+      <div class="score">
+        <div class="sc you">
+          <span class="who" id="sYouName">את/ה</span>
+          <b id="mYou"><bdi class="n" dir="ltr">200</bdi></b>
+        </div>
+        <div class="mid">
+          <strong id="mLead">המשחק מתחיל</strong>
+          <span id="mHands">משחק <bdi class="n" dir="ltr">1</bdi>, יד ראשונה</span>
+        </div>
+        <div class="sc bot">
+          <span class="who">הבוט</span>
+          <b id="mBot"><bdi class="n" dir="ltr">200</bdi></b>
+        </div>
+        <div class="share" id="mShare" role="img" aria-label="חלוקת הצ'יפים בין שני הצדדים"><i class="you"></i><i class="bot"></i></div>
+      </div>
+      <p class="rule"><span id="mRule">הערימות ממשיכות מיד ליד, והמשחק נגמר כשכל <bdi class="n" dir="ltr">400</bdi> הצ'יפים אצל צד אחד.</span> <span class="nw">הקצב שלך: <b id="mPer"><bdi class="n" dir="ltr">0.0</bdi></b> ביג בליינד ל-<bdi class="n" dir="ltr">100</bdi> ידיים.</span></p>
+    </section>
+
+    <section class="felt" id="felt" aria-label="השולחן">
+      <div class="seat bot" id="botSeat">
+        <div class="plate">
+          <span class="avatar" aria-hidden="true"><svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><rect x="4" y="8" width="16" height="11" rx="3"/><path d="M12 8V4.5"/><circle cx="12" cy="3.5" r="1"/><circle cx="9" cy="13" r="1.2" fill="currentColor"/><circle cx="15" cy="13" r="1.2" fill="currentColor"/><path d="M9.5 16.3h5"/></svg></span>
+          <span class="id">
+            <span class="name">הבוט</span>
+            <span class="stack"><i class="coin" aria-hidden="true"></i><span class="sr">ערימה</span><span id="botStack"></span></span>
+            <span class="role" id="botRole"></span>
+          </span>
+          <span class="dealer" id="botDealer" title="הכפתור" hidden><span aria-hidden="true">D</span><span class="sr">הכפתור</span></span>
+          <span class="flag first" id="botFirst" hidden>דיבור ראשון</span>
+          <span class="flag turnf" id="botTurn" hidden>תור הבוט</span>
+          <span class="flag allin" id="botAllIn" hidden>אול-אין</span>
+        </div>
+        <div class="hole" id="botCards"></div>
+      </div>
+      <div class="spot bot" id="botSpot" role="group" aria-label="מה שהבוט שם על השולחן"></div>
+
+      <div class="middle">
+        <div class="pot" id="pot"></div>
+        <div class="board" id="board" aria-label="הלוח"></div>
+        <p class="status" id="status" aria-live="polite" aria-atomic="true"></p>
+      </div>
+
+      <div class="spot you" id="youSpot" role="group" aria-label="מה ששמת על השולחן"></div>
+      <div class="seat you" id="youSeat">
+        <div class="plate">
+          <span class="avatar" id="youAvatar" aria-hidden="true"></span>
+          <span class="id">
+            <span class="name" id="youName">את/ה</span>
+            <span class="stack"><i class="coin" aria-hidden="true"></i><span class="sr">ערימה</span><span id="youStack"></span></span>
+            <span class="role" id="youRole"></span>
+          </span>
+          <span class="dealer" id="youDealer" title="הכפתור" hidden><span aria-hidden="true">D</span><span class="sr">הכפתור</span></span>
+          <span class="flag first" id="youFirst" hidden>דיבור ראשון</span>
+          <span class="flag turnf" id="youTurn" hidden>תורך</span>
+          <span class="flag allin" id="youAllIn" hidden>אול-אין</span>
+        </div>
+        <div class="hole" id="youCards"></div>
+      </div>
+    </section>
+
+    <section class="bar" id="bar" aria-label="הפעולות שלך">
+      <p class="wait">רגע, מתחברים לשולחן…</p>
+    </section>
+  </main>
+
+  <aside class="side only-wide" aria-labelledby="sideTitle">
+    <h2 id="sideTitle">ידיים קודמות</h2>
+    <p class="dim small">לחיצה על יד מראה אותה רחוב אחרי רחוב, ולמה הבוט עשה כל מהלך.</p>
+    <div id="sideList"></div>
+  </aside>
+</div>
+
+<dialog id="handDialog" class="sheet" aria-labelledby="dialogTitle">
+  <div class="sheet-head">
+    <button type="button" id="backBtn" class="ghost-dark" hidden>חזרה לרשימה</button>
+    <h2 id="dialogTitle" class="sheet-title">ידיים קודמות</h2>
+    <button type="button" class="ghost-dark" data-close>סגירה</button>
+  </div>
+  <div class="sheet-body" id="dialogBody"></div>
+</dialog>
+
+<dialog id="nameDialog" class="small-dialog" aria-labelledby="nameTitle">
+  <form id="nameForm" method="dialog">
+    <h2 id="nameTitle">שלום! איך קוראים לך?</h2>
+    <p>משחקים הולדם מול בוט שלמד לשחק לבד. כל אחד מתחיל כל יד עם <bdi class="n" dir="ltr">200</bdi> צ'יפים, והבליינדים הם <bdi class="n" dir="ltr">1</bdi> ו-<bdi class="n" dir="ltr">2</bdi>.</p>
+    <label for="nameInput">השם שלך</label>
+    <input id="nameInput" name="name" maxlength="40" autocomplete="nickname" required dir="auto">
+    <p class="field-error" id="nameError" hidden>צריך לכתוב שם, עד <bdi class="n" dir="ltr">40</bdi> תווים.</p>
+    <button type="submit" class="primary">מתחילים לשחק</button>
+  </form>
+</dialog>
+
+<dialog id="settingsDialog" class="small-dialog" aria-labelledby="settingsTitle">
+  <h2 id="settingsTitle">הגדרות</h2>
+  <fieldset>
+    <legend>מהירות ההצגה של המהלכים</legend>
+    <label class="radio"><input type="radio" name="speed" value="normal"> רגילה, כדי לעקוב אחרי כל מהלך</label>
+    <label class="radio"><input type="radio" name="speed" value="fast"> מהירה</label>
+  </fieldset>
+  <form id="newForm" class="new-form">
+    <h3>משחק חדש</h3>
+    <p class="dim small">הספירה של הידיים והצ'יפים מתחילה מאפס. הידיים הקודמות לא יופיעו יותר ברשימה.</p>
+    <label for="newName">השם שלך</label>
+    <input id="newName" maxlength="40" required dir="auto">
+    <button type="submit">התחלת משחק חדש</button>
+  </form>
+  <div class="row end"><button type="button" class="primary" data-close>סגירה</button></div>
+</dialog>
+</body>
+</html>

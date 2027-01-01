@@ -1,0 +1,301 @@
+{
+ "depths": [
+  {
+   "stack": 2,
+   "big_blinds": 1.0,
+   "decisions": 1,
+   "info_sets": 169,
+   "file": "bot-002.bin",
+   "minutes": 0.5,
+   "deals": 54453616,
+   "against": {
+    "random": [
+     12.4,
+     0.1
+    ],
+    "caller": [
+     0.0,
+     0.0
+    ],
+    "shover": [
+     0.0,
+     0.0
+    ],
+    "honest": [
+     0.1,
+     0.0
+    ]
+   }
+  },
+  {
+   "stack": 3,
+   "big_blinds": 1.5,
+   "decisions": 16,
+   "info_sets": 3076,
+   "file": "bot-003.bin",
+   "minutes": 0.5,
+   "deals": 50001904,
+   "against": {
+    "random": [
+     36.7,
+     0.2
+    ],
+    "caller": [
+     0.0,
+     0.0
+    ],
+    "shover": [
+     0.0,
+     0.0
+    ],
+    "honest": [
+     0.5,
+     0.0
+    ]
+   }
+  },
+  {
+   "stack": 4,
+   "big_blinds": 2.0,
+   "decisions": 16,
+   "info_sets": 3076,
+   "file": "bot-004.bin",
+   "minutes": 0.5,
+   "deals": 50222384,
+   "against": {
+    "random": [
+     37.6,
+     0.2
+    ],
+    "caller": [
+     0.5,
+     0.1
+    ],
+    "shover": [
+     0.4,
+     0.1
+    ],
+    "honest": [
+     1.5,
+     0.1
+    ]
+   }
+  },
+  {
+   "stack": 6,
+   "big_blinds": 3.0,
+   "decisions": 80,
+   "info_sets": 15752,
+   "file": "bot-006.bin",
+   "minutes": 0.5,
+   "deals": 50010848,
+   "against": {
+    "random": [
+     40.4,
+     0.3
+    ],
+    "caller": [
+     5.8,
+     0.2
+    ],
+    "shover": [
+     2.4,
+     0.2
+    ],
+    "honest": [
+     5.7,
+     0.2
+    ]
+   }
+  },
+  {
+   "stack": 8,
+   "big_blinds": 4.0,
+   "decisions": 152,
+   "info_sets": 30152,
+   "file": "bot-008.bin",
+   "minutes": 0.5,
+   "deals": 49240496,
+   "against": {
+    "random": [
+     36.3,
+     0.4
+    ],
+    "caller": [
+     15.0,
+     0.3
+    ],
+    "shover": [
+     4.7,
+     0.3
+    ],
+    "honest": [
+     6.3,
+     0.3
+    ]
+   }
+  },
+  {
+   "stack": 12,
+   "big_blinds": 6.0,
+   "decisions": 556,
+   "info_sets": 110828,
+   "file": "bot-012.bin",
+   "minutes": 0.5,
+   "deals": 46779536,
+   "against": {
+    "random": [
+     40.7,
+     0.6
+    ],
+    "caller": [
+     30.4,
+     0.5
+    ],
+    "shover": [
+     11.9,
+     0.6
+    ],
+    "honest": [
+     7.6,
+     0.4
+    ]
+   }
+  },
+  {
+   "stack": 16,
+   "big_blinds": 8.0,
+   "decisions": 820,
+   "info_sets": 163628,
+   "file": "bot-016.bin",
+   "minutes": 0.6,
+   "deals": 53381744,
+   "against": {
+    "random": [
+     42.0,
+     0.7
+    ],
+    "caller": [
+     49.0,
+     0.6
+    ],
+    "shover": [
+     17.3,
+     0.8
+    ],
+    "honest": [
+     9.0,
+     0.5
+    ]
+   }
+  },
+  {
+   "stack": 20,
+   "big_blinds": 10.0,
+   "decisions": 1132,
+   "info_sets": 225904,
+   "file": "bot-020.bin",
+   "minutes": 0.83,
+   "deals": 67546912,
+   "against": {
+    "random": [
+     46.9,
+     0.9
+    ],
+    "caller": [
+     66.4,
+     0.8
+    ],
+    "shover": [
+     18.1,
+     1.0
+    ],
+    "honest": [
+     10.6,
+     0.6
+    ]
+   }
+  },
+  {
+   "stack": 30,
+   "big_blinds": 15.0,
+   "decisions": 2392,
+   "info_sets": 477780,
+   "file": "bot-030.bin",
+   "minutes": 1.8,
+   "deals": 122338208,
+   "against": {
+    "random": [
+     57.7,
+     1.2
+    ],
+    "caller": [
+     95.5,
+     1.1
+    ],
+    "shover": [
+     17.1,
+     1.3
+    ],
+    "honest": [
+     15.9,
+     0.8
+    ]
+   }
+  },
+  {
+   "stack": 40,
+   "big_blinds": 20.0,
+   "decisions": 3408,
+   "info_sets": 680980,
+   "file": "bot-040.bin",
+   "minutes": 2.6,
+   "deals": 159448768,
+   "against": {
+    "random": [
+     67.6,
+     1.5
+    ],
+    "caller": [
+     114.1,
+     1.3
+    ],
+    "shover": [
+     24.5,
+     1.6
+    ],
+    "honest": [
+     18.9,
+     1.0
+    ]
+   }
+  },
+  {
+   "stack": 60,
+   "big_blinds": 30.0,
+   "decisions": 5624,
+   "info_sets": 1124056,
+   "file": "bot-060.bin",
+   "minutes": 4.36,
+   "deals": 224075872,
+   "against": {
+    "random": [
+     90.0,
+     2.0
+    ],
+    "caller": [
+     138.5,
+     1.8
+    ],
+    "shover": [
+     43.8,
+     2.2
+    ],
+    "honest": [
+     26.0,
+     1.3
+    ]
+   }
+  }
+ ]
+}

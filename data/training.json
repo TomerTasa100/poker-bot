@@ -1,0 +1,200 @@
+{
+ "minutes": 30.0,
+ "blocks": 64,
+ "threads": 14,
+ "hands_per_match": 4000000,
+ "versions": [
+  {
+   "block": 1,
+   "minutes": 0.47,
+   "deals": 21555888,
+   "file": "bot-001.bin",
+   "against": {
+    "random": [
+     237.5,
+     2.4
+    ],
+    "caller": [
+     247.2,
+     1.6
+    ],
+    "shover": [
+     168.6,
+     2.6
+    ],
+    "honest": [
+     84.6,
+     1.5
+    ]
+   },
+   "last_version_wins": [
+    14.0,
+    0.5
+   ]
+  },
+  {
+   "block": 2,
+   "minutes": 0.94,
+   "deals": 40828032,
+   "file": "bot-002.bin",
+   "against": {
+    "random": [
+     217.8,
+     2.3
+    ],
+    "caller": [
+     210.5,
+     1.5
+    ],
+    "shover": [
+     160.7,
+     2.6
+    ],
+    "honest": [
+     79.0,
+     1.4
+    ]
+   },
+   "last_version_wins": [
+    6.9,
+    0.5
+   ]
+  },
+  {
+   "block": 4,
+   "minutes": 1.88,
+   "deals": 79205712,
+   "file": "bot-004.bin",
+   "against": {
+    "random": [
+     201.4,
+     2.3
+    ],
+    "caller": [
+     191.7,
+     1.5
+    ],
+    "shover": [
+     158.1,
+     2.6
+    ],
+    "honest": [
+     70.8,
+     1.4
+    ]
+   },
+   "last_version_wins": [
+    3.7,
+    0.5
+   ]
+  },
+  {
+   "block": 8,
+   "minutes": 3.75,
+   "deals": 154227488,
+   "file": "bot-008.bin",
+   "against": {
+    "random": [
+     196.2,
+     2.3
+    ],
+    "caller": [
+     182.1,
+     1.4
+    ],
+    "shover": [
+     158.2,
+     2.6
+    ],
+    "honest": [
+     65.6,
+     1.4
+    ]
+   },
+   "last_version_wins": [
+    2.2,
+    0.4
+   ]
+  },
+  {
+   "block": 16,
+   "minutes": 7.5,
+   "deals": 302227872,
+   "file": "bot-016.bin",
+   "against": {
+    "random": [
+     187.6,
+     2.3
+    ],
+    "caller": [
+     175.1,
+     1.4
+    ],
+    "shover": [
+     156.9,
+     2.6
+    ],
+    "honest": [
+     61.7,
+     1.3
+    ]
+   },
+   "last_version_wins": [
+    1.0,
+    0.4
+   ]
+  },
+  {
+   "block": 32,
+   "minutes": 15.01,
+   "deals": 605503184,
+   "file": "bot-032.bin",
+   "against": {
+    "random": [
+     187.1,
+     2.3
+    ],
+    "caller": [
+     173.4,
+     1.4
+    ],
+    "shover": [
+     156.9,
+     2.6
+    ],
+    "honest": [
+     59.3,
+     1.3
+    ]
+   },
+   "last_version_wins": [
+    0.5,
+    0.4
+   ]
+  },
+  {
+   "block": 64,
+   "minutes": 30.01,
+   "deals": 1216186080,
+   "file": "bot-064.bin",
+   "against": {
+    "random": [
+     188.5,
+     2.3
+    ],
+    "caller": [
+     166.8,
+     1.4
+    ],
+    "shover": [
+     165.9,
+     2.6
+    ],
+    "honest": [
+     59.7,
+     1.3
+    ]
+   }
+  }
+ ]
+}

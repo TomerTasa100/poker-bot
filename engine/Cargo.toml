@@ -1,0 +1,19 @@
+[package]
+name = "holdem"
+version = "0.1.0"
+edition = "2021"
+description = "No-limit Texas hold'em rules engine for 2 to 9 players"
+
+[lib]
+crate-type = ["cdylib", "rlib"]
+
+# The rules need no dependencies. Only the Python module, built by maturin, uses pyo3.
+[features]
+python = ["dep:pyo3"]
+
+[dependencies]
+pyo3 = { version = "0.30.1", optional = true }
+
+[profile.release]
+lto = true
+codegen-units = 1

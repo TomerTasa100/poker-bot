@@ -1,0 +1,15 @@
+[build-system]
+requires = ["maturin>=1.7,<2"]
+build-backend = "maturin"
+
+[project]
+name = "holdem"
+version = "0.1.0"
+description = "No-limit Texas hold'em rules engine for 2 to 9 players"
+requires-python = ">=3.11"
+
+[tool.maturin]
+features = ["python"]
+
+[tool.uv]
+cache-keys = [{ file = "pyproject.toml" }, { file = "Cargo.toml" }, { file = "src/**/*.rs" }]

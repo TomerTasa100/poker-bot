@@ -1,0 +1,93 @@
+{
+ "hands_per_opponent": 8000000,
+ "processes": 8,
+ "seed": 1,
+ "seconds": 32232.5,
+ "strategy": "033a83c91712",
+ "opponents": {
+  "resize 0.5": {
+   "what": "its own bets at 0.5 times the size",
+   "bb_per_100": 3.0,
+   "range": 0.6,
+   "off_tree": 0.039
+  },
+  "resize 0.75": {
+   "what": "its own bets at 0.75 times the size",
+   "bb_per_100": -1.2,
+   "range": 0.6,
+   "off_tree": 0.0217
+  },
+  "resize 1.0": {
+   "what": "the bot itself, the baseline",
+   "bb_per_100": 0.1,
+   "range": 0.6,
+   "off_tree": 0.0
+  },
+  "resize 1.25": {
+   "what": "its own bets at 1.25 times the size",
+   "bb_per_100": -2.3,
+   "range": 0.7,
+   "off_tree": 0.0079
+  },
+  "resize 1.5": {
+   "what": "its own bets at 1.5 times the size",
+   "bb_per_100": -2.3,
+   "range": 0.8,
+   "off_tree": 0.0128
+  },
+  "resize min": {
+   "what": "its own bets, each the smallest allowed",
+   "bb_per_100": 13.8,
+   "range": 0.6,
+   "off_tree": 0.0883
+  },
+  "min-raiser": {
+   "what": "the smallest bet or raise at every chance",
+   "bb_per_100": 155.2,
+   "range": 1.4,
+   "off_tree": 0.3051
+  },
+  "tenth pot": {
+   "what": "a tenth of the pot at every chance",
+   "bb_per_100": 183.7,
+   "range": 1.6,
+   "off_tree": 0.293
+  },
+  "half pot": {
+   "what": "half the pot at every chance",
+   "bb_per_100": 342.3,
+   "range": 2.3,
+   "off_tree": 0.0729
+  },
+  "pot and a half": {
+   "what": "one and a half pots at every chance",
+   "bb_per_100": 155.5,
+   "range": 2.4,
+   "off_tree": 0.078
+  },
+  "three pots": {
+   "what": "three pots at every chance",
+   "bb_per_100": 63.7,
+   "range": 2.2,
+   "off_tree": 0.0925
+  },
+  "honest half": {
+   "what": "strong hands bet half the pot, no bluffs",
+   "bb_per_100": 47.4,
+   "range": 0.9,
+   "off_tree": 0.0118
+  },
+  "honest 1.5": {
+   "what": "strong hands bet 1.5 pots, no bluffs",
+   "bb_per_100": 16.2,
+   "range": 1.0,
+   "off_tree": 0.0204
+  },
+  "honest 3": {
+   "what": "strong hands bet three pots, no bluffs",
+   "bb_per_100": 31.4,
+   "range": 1.1,
+   "off_tree": 0.0266
+  }
+ }
+}

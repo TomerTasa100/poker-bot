@@ -1,0 +1,22 @@
+//! No-limit Texas hold'em: the rules, and a trainer for a two-player bot.
+//!
+//! The rules: `cards` ranks hands and `game` plays one hand.
+//!
+//! The bot: `buckets` groups similar hands and `tree` limits the bet sizes, which
+//! together shrink the game until a table can hold a strategy for all of it. `mccfr`
+//! fills that table by self-play, `play` runs matches with it, `lbr` measures how much a
+//! trained strategy can be beaten, and `leduc` is a small game for testing the trainer.
+//!
+//! `python` exposes all of it to Python and holds no logic of its own.
+
+pub mod buckets;
+pub mod cards;
+pub mod game;
+pub mod lbr;
+pub mod leduc;
+pub mod mccfr;
+pub mod play;
+#[cfg(feature = "python")]
+mod python;
+pub mod random;
+pub mod tree;
