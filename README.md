@@ -16,14 +16,10 @@ what it regrets. The same idea is tried on three games, each far bigger than the
 | Leduc Poker, 6 cards | 288 | A perfect opponent wins 0.0031 chips per hand |
 | No-limit Texas hold'em, 2 players | 3,729,532, after grouping similar hands | Beats every simple bot, but a player who knows its strategy can still win a lot ([step 5](#how-much-can-the-bot-be-beaten)) |
 
-```mermaid
-flowchart LR
-    rules["<b>Rules</b><br/>engine in Rust"] --> small["<b>A smaller game</b><br/>similar hands grouped,<br/>a short menu of bets"]
-    small --> train["<b>Self-play</b><br/>1.2 billion deals<br/>in 30 minutes"]
-    train --> strategy["<b>Strategy</b><br/>a chance for each action<br/>in each situation"]
-    strategy --> table["<b>Table</b><br/>play it in the browser"]
-    strategy --> attack["<b>Attacker</b><br/>looks for weak spots"]
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/pipeline-dark.svg">
+  <img alt="From the rules engine to a smaller game, self-play, a strategy, and then the table and the attacker" src="docs/img/pipeline-light.svg" width="760">
+</picture>
 
 > **In progress:** stacks that carry over from hand to hand. Until that work is finished, the
 > table also needs the strategies that `train_depths.py` trains. To try the page without any
@@ -42,14 +38,10 @@ The bot learns with Counterfactual Regret Minimization (CFR). It starts from
 random play, plays both sides, and shifts towards the actions it regrets not
 having taken. The average of everything it played converges to a Nash equilibrium.
 
-```mermaid
-flowchart LR
-    deal["Deal a hand"] --> play["Play it<br/>against itself"]
-    play --> ask["At every decision:<br/>what would each other<br/>action have won?"]
-    ask --> regret["Add the difference<br/>to that action's <b>regret</b>"]
-    regret --> shift["Play actions with<br/>more regret more often"]
-    shift --> deal
-```
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/learning-loop-dark.svg">
+  <img alt="Deal a hand, play it, compare every other action, add up the regret, shift the play, and repeat" src="docs/img/learning-loop-light.svg" width="760">
+</picture>
 
     python3 train.py                      # train and print the strategy
     python3 train.py --bet 0.5            # same game with a smaller bet

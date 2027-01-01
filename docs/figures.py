@@ -1,4 +1,4 @@
-"""Draw the charts of README.md, each in a light and a dark version, into docs/img.
+"""Draw the charts and diagrams of README.md, each in a light and a dark version, into docs/img.
 
     .venv/bin/python docs/figures.py
 
@@ -393,10 +393,66 @@ def attacker(theme, early, late):
     return c.svg()
 
 
+def boxes(c, places, width, height):
+    """Rounded boxes with a bold first line: [(left, top, [lines])]."""
+    for left, top, lines in places:
+        c.parts.append(f'<rect x="{left}" y="{top}" width="{width}" height="{height}" rx="8" '
+                       f'fill="{c.t["heat"][0]}" stroke="{c.t["axis"]}"/>')
+        first = top + height / 2 - (len(lines) - 1) * 9 + 5
+        for n, words in enumerate(lines):
+            c.text(left + width / 2, first + n * 18, words, "soft" if n else "ink", 13 if n else 14,
+                   "middle", 400 if n else 600)
+
+
+def arrow(c, points):
+    """A line that ends in an arrowhead."""
+    (ax, ay), (bx, by) = points[-2:]
+    length = math.hypot(bx - ax, by - ay)
+    ux, uy = (bx - ax) / length, (by - ay) / length
+    tail = (bx - 8 * ux, by - 8 * uy)
+    c.line(points[:-1] + [tail], "soft", 1.5)
+    c.area([(bx, by), (tail[0] - 4.5 * uy, tail[1] + 4.5 * ux), (tail[0] + 4.5 * uy, tail[1] - 4.5 * ux)], "soft")
+
+
+def pipeline(theme):
+    """From the rules to a bot at the table."""
+    c = Chart(theme, 262, "From the rules to a bot you can play", "The path of the hold'em bot, steps 3 to 5",
+              "Diagram: the rules engine, a smaller game, self-play, a strategy, and then the table and the attacker")
+    places = [(24, 124, ["Rules", "the engine,", "in Rust"]),
+              (174, 124, ["Smaller game", "similar hands", "share a group"]),
+              (324, 124, ["Self-play", "1.2 billion deals", "in 30 minutes"]),
+              (474, 124, ["Strategy", "a chance for", "each action"]),
+              (624, 84, ["Table", "play the bot", "in a browser"]),
+              (624, 166, ["Attacker", "looks for", "weak spots"])]
+    boxes(c, places, 120, 72)
+    for left in (144, 294, 444):
+        arrow(c, [(left + 3, 160), (left + 27, 160)])
+    arrow(c, [(597, 152), (621, 128)])
+    arrow(c, [(597, 168), (621, 192)])
+    return c.svg()
+
+
+def learning_loop(theme):
+    """One round of regret learning."""
+    c = Chart(theme, 230, "How it learns: regret", "One round of training. The bot plays both sides, thousands of times over",
+              "Diagram: deal a hand, play it, compare every other action, add up the regret, shift the play, repeat")
+    places = [(24, 88, ["Deal", "a random hand"]), (171, 88, ["Play", "against itself"]),
+              (318, 88, ["Compare", "what would the", "others have won?"]),
+              (465, 88, ["Regret", "add up what", "was missed"]),
+              (612, 88, ["Shift", "play the regretted", "actions more"])]
+    boxes(c, places, 124, 78)
+    for left in (148, 295, 442, 589):
+        arrow(c, [(left + 2, 127), (left + 21, 127)])
+    arrow(c, [(674, 169), (674, 198), (86, 198), (86, 169)])
+    return c.svg()
+
+
 def main():
     os.makedirs(OUT, exist_ok=True)
     profile, kuhn = kuhn_numbers()
     figures = {
+        "pipeline": pipeline,
+        "learning-loop": learning_loop,
         "kuhn-bluffing": lambda theme: bluffing(theme, profile),
         "convergence": lambda theme: convergence(theme, kuhn),
         "training": lambda theme: training(theme, load("training.json")),
