@@ -26,6 +26,10 @@ use crate::tree::{Node, Tree, TERMINAL};
 pub const MAX_ACTIONS: usize = 8;
 /// Regrets stop falling here, so that an action that was bad for long can come back.
 const LOWEST_REGRET: f64 = -1e7;
+/// Deals between two looks at the clock. With more than two players, `record` runs on one
+/// deal of each batch: it walks most of the tree, so on every deal it would take most of the
+/// time.
+const BATCH: u64 = 16;
 const STRATEGY_FILE: &[u8; 8] = b"HOLDEMS1";
 
 /// What the trainer needs to know about the cards of one deal.
@@ -133,18 +137,18 @@ impl Trainer {
                         if finished {
                             break;
                         }
-                        for _ in 0..16 {
+                        for i in 0..BATCH {
                             let deal = deal(&mut rng);
                             for learner in 0..tree.players {
                                 this.walk(tree, 0, learner, &deal, &mut rng);
                             }
-                            if tree.players > 2 {
+                            if tree.players > 2 && i == 0 {
                                 for player in 0..tree.players {
                                     this.record(tree, 0, player, &deal, &mut rng);
                                 }
                             }
                         }
-                        done += 16;
+                        done += BATCH;
                     }
                     total_ref.fetch_add(done, Relaxed);
                 });
@@ -269,7 +273,7 @@ impl Trainer {
 }
 
 /// Draw an action from a strategy.
-fn draw(strategy: &[f32], rng: &mut Rng) -> usize {
+pub fn draw(strategy: &[f32], rng: &mut Rng) -> usize {
     let mut left = rng.unit();
     let choice = strategy.iter().position(|&probability| {
         left -= probability;

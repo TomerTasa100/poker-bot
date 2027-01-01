@@ -49,7 +49,7 @@ pub enum Ante {
 
 /// What a hand costs before it starts. Antes are posted first, so a player too short for
 /// both pays the ante in full and the blind with what is left.
-#[derive(Clone, Copy, Debug)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Blinds {
     pub small: u32,
     pub big: u32,

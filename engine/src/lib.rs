@@ -8,7 +8,8 @@
 //! trained strategy can be beaten, and `leduc` and `kuhn` are small games for testing the
 //! trainer.
 //!
-//! `icm` turns tournament chips into shares of the prize money.
+//! Tournaments: `icm` turns chips into shares of the prize money, and `pushfold` is the
+//! short-stack game for a whole table.
 //!
 //! `python` exposes all of it to Python and holds no logic of its own.
 
@@ -21,6 +22,7 @@ pub mod lbr;
 pub mod leduc;
 pub mod mccfr;
 pub mod play;
+pub mod pushfold;
 #[cfg(feature = "python")]
 mod python;
 pub mod random;

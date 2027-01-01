@@ -463,14 +463,14 @@ with an ante of 1, for three seeds:
 | Players | 30,000 deals | 300,000 deals | 3 million deals |
 |---|---|---|---|
 | 2 | 0.0035 to 0.0085 | 0.0004 to 0.0009 | 0.0006 to 0.0011 |
-| 3 | 0.0044 to 0.0138 | 0.0015 to 0.0074 | 0.0008 to 0.0010 |
-| 4 | 0.0111 to 0.0159 | 0.0013 to 0.0031 | 0.0004 to 0.0017 |
+| 3 | 0.0046 to 0.0094 | 0.0014 to 0.0029 | 0.0007 to 0.0021 |
+| 4 | 0.0083 to 0.0158 | 0.0010 to 0.0037 | 0.0006 to 0.0013 |
 
 With more than two players the average strategy is collected in a walk of its own (`record`
 in `mccfr.rs`), because the two-player way also counts the habits of the other opponents.
 On Kuhn the two ways measured about the same, so the reason for it is the theory, not a
-result. The walk tries every action of every opponent, which will be too slow for a big
-tree.
+result. The walk tries every action of every opponent, so it runs on one deal in 16, and even
+that will be too slow for a big tree.
 
 ### Antes and prize money
 
@@ -483,15 +483,72 @@ holdem.Hand(stacks, deck, 1, 2, big_blind_ante=2)  # the big blind posts 2 for t
 
 `compare_pokerkit.py --antes --hands 50000` checks both kinds against PokerKit: 0 differences.
 It leaves out 216 hands in which the ante took the last chips of both blinds. There we still
-ask the others for a full big blind, and PokerKit lets them check. Antes are posted before the blinds, so a player too short for both pays the ante
-first. Some tournaments do it the other way around.
+ask the others for a full big blind, and PokerKit lets them check. Antes are posted before the
+blinds, so a player too short for both pays the ante first. Some tournaments do it the other
+way around.
 
 In a tournament a chip is not money. `holdem.icm` gives each stack's worth in prizes by the
 Independent Chip Model, and `holdem.icm_after_hand` does the same when players were knocked
 out. With eight equal stacks and prizes of 50, 30 and 20, each stack is worth 12.5. Doubling
 up makes it 22.5, not 25, so an all-in for the whole stack needs to win 55.6% of the time to
-break even, not 50%. The model ignores position and rising blinds. The trainer does not use
-it yet.
+break even, not 50%. The model ignores position and rising blinds.
+
+### Push/fold for a whole table
+
+The first bot for tournaments: 2 to 9 players with any stacks, each of whom folds or goes
+all-in, once. Eight players make 254 decision points, so it trains in about a minute.
+
+    .venv/bin/python train_pushfold.py                          # 8 players, 10 big blinds each
+    .venv/bin/python train_pushfold.py --stacks 10 10 10 10     # 4 left, 3 are paid
+
+It trains twice, for chips and for prize money (50, 30 and 20), and compares. Everyone has 10
+big blinds, and the big blind posts an ante of one. In percent of all hands:
+
+| | 8 players, chips | 8 players, prizes | 4 players, chips | 4 players, prizes |
+|---|---|---|---|---|
+| The button goes all-in first | 39.3 | 38.5 | 42.0 | 52.0 |
+| The small blind goes all-in first | 68.6 | 71.3 | 71.3 | 99.6 |
+| The big blind calls the button | 32.2 | 23.5 | 35.6 | 9.5 |
+| The big blind calls the small blind | 48.6 | 36.9 | 53.0 | 23.3 |
+
+With prizes the calls get much tighter, most of all one place from the money. Because the
+others call less, the late seats can push more.
+
+From run to run these move by about one percent of hands. After training, no player can gain
+more than 0.02 big blinds a hand by changing alone when playing for chips, or 0.005% of the prize money when playing for prizes. If instead everyone
+plays for chips while the prizes count, one player who adapts gains up to 0.1% of the prize
+money a hand with 8 players, and 1.3% with 4.
+
+Is it right? With two players, 10 big blinds and no ante, a separate program that shares only
+the ranking of hands solves the game from a table of every kind of hand against every other.
+It gives the big blind 4.58 big blinds per 100 hands, and so does the trained strategy (4.58
+±0.32, played out in the rules engine). With more players there was no outside answer to
+compare with.
+
+### Small raises, and any situation
+
+With `--open` the first player in may also raise small. The others fold or go all-in over it,
+and the opener folds or calls. That is 748 decision points with eight players, for stacks of
+roughly 10 to 20 big blinds. Every training covers all seats, hands and lines of play at the
+table, and `--ask` prints what the strategy does in any of them:
+
+    .venv/bin/python train_pushfold.py --stacks 15 9 22 15 40 12 --open 2.2 \
+        --ask BTN K9o CO:open --ask BB 44 HJ:open CO:all-in --ask HJ A5s
+
+With eight players, 15 big blinds each and a raise to 2.2, playing for prizes, the under the gun
+player opens 15% of hands and the button 26%. Over an open from under the gun the button
+goes all-in with 9.4% of hands, and over one from the cutoff with 15.9%. The tables it prints
+have every pair of seats. No player can gain more than 0.03 big blinds a hand by changing alone
+when playing for chips, or 0.008% of the prize money when playing for prizes.
+
+With two players and 15 big blinds, the separate program was given the small raise too. By its
+table of hands our strategy wins the small blind 1.78 big blinds per 100 hands, and its own
+solution 1.79.
+
+What push/fold leaves out: nobody can just call the big blind or a small raise, so there is
+never a flop with chips left to bet. Real big blinds often call a small raise, so opening
+looks better here than it is. Everyone is taken to play well, so it does not yet punish a
+player who opens too much. Each set of stacks needs its own training.
 
 ## Files
 
@@ -500,6 +557,8 @@ it yet.
 - `evaluate.py`: exact value and exploitability, independent of the trainer
 - `train.py`, `train_leduc.py`: run the training and print the results
 - `kuhn_table.py`: Kuhn for two to four players
+- `train_pushfold.py`: push/fold for a tournament table, results in `data/pushfold.json`
+  and `data/pushfold-open.json`
 - `tests/`: check the rules and the evaluator, then the trainer
 - `engine/`: Rust. The rules: `cards.rs` ranks hands, `game.rs` plays a hand,
   `icm.rs` turns tournament chips into prize money. The bot:

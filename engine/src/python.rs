@@ -16,6 +16,7 @@ use crate::kuhn;
 use crate::leduc;
 use crate::mccfr::{Blueprint, Budget, Trainer};
 use crate::play::{self, Player};
+use crate::pushfold::{PushFold, HANDS};
 use crate::tree::{BetSizes, Node, Tree, TERMINAL};
 
 const STREETS: [&str; 4] = ["preflop", "flop", "turn", "river"];
@@ -31,6 +32,16 @@ fn parse_cards(cards: &[String]) -> PyResult<Vec<Card>> {
 
 fn card_names(cards: &[Card]) -> Vec<String> {
     cards.iter().map(|&card| card_name(card)).collect()
+}
+
+fn blinds(small: u32, big: u32, ante: u32, big_blind_ante: u32) -> PyResult<Blinds> {
+    let ante = match (ante, big_blind_ante) {
+        (0, 0) => Ante::None,
+        (chips, 0) => Ante::Each(chips),
+        (0, chips) => Ante::BigBlind(chips),
+        _ => return Err(PyValueError::new_err("give ante or big_blind_ante, not both")),
+    };
+    Ok(Blinds { small, big, ante })
 }
 
 /// One hand of no-limit hold'em. Seat 0 acts first after the flop, the last seat is the
@@ -53,13 +64,7 @@ impl PyHand {
         ante: u32,
         big_blind_ante: u32,
     ) -> PyResult<Self> {
-        let ante = match (ante, big_blind_ante) {
-            (0, 0) => Ante::None,
-            (chips, 0) => Ante::Each(chips),
-            (0, chips) => Ante::BigBlind(chips),
-            _ => return Err(PyValueError::new_err("give ante or big_blind_ante, not both")),
-        };
-        Hand::with_ante(&stacks, Blinds { small: small_blind, big: big_blind, ante }, &parse_cards(&deck)?)
+        Hand::with_ante(&stacks, blinds(small_blind, big_blind, ante, big_blind_ante)?, &parse_cards(&deck)?)
             .map(PyHand)
             .map_err(PyValueError::new_err)
     }
@@ -521,12 +526,109 @@ impl PyTrainer {
     }
 }
 
+/// Learns to play short stacks at a table of 2 to 9, where each player folds or goes all-in.
+/// Seats are those of `Hand`. With `prizes`, from first place down, it plays for prize money
+/// by the Independent Chip Model, and without them for chips. With `open`, the first player in
+/// may also raise to that many chips, the others fold or go all-in over it, and the opener
+/// then folds or calls.
+#[pyclass(name = "PushFold", module = "holdem")]
+struct PyPushFold {
+    game: PushFold,
+    trainer: Trainer,
+}
+
+#[pymethods]
+impl PyPushFold {
+    #[new]
+    #[pyo3(signature = (stacks, small_blind=1, big_blind=2, ante=0, big_blind_ante=0, prizes=None, open=None))]
+    fn new(
+        stacks: Vec<u32>,
+        small_blind: u32,
+        big_blind: u32,
+        ante: u32,
+        big_blind_ante: u32,
+        prizes: Option<Vec<f64>>,
+        open: Option<u32>,
+    ) -> PyResult<Self> {
+        let blinds = blinds(small_blind, big_blind, ante, big_blind_ante)?;
+        let game = PushFold::new(&stacks, blinds, open, prizes).map_err(PyValueError::new_err)?;
+        let trainer = Trainer::new(&game.tree);
+        Ok(PyPushFold { game, trainer })
+    }
+
+    /// One block of training on `deals` random hands. Later blocks count for more, so give
+    /// all blocks the same size. Returns the number of hands so far.
+    #[pyo3(signature = (deals, threads=4, seed=1))]
+    fn train(&mut self, py: Python<'_>, deals: u64, threads: usize, seed: u64) -> u64 {
+        let (game, trainer) = (&self.game, &mut self.trainer);
+        py.detach(|| game.train(trainer, threads, Budget::Deals(deals), seed))
+    }
+
+    /// A list of (seat, what was done before, what the seat does). Before are the (seat,
+    /// action) pairs of everyone who put chips in by choice, in order, and the others who
+    /// had a turn folded. What the seat does is {action: its chance with each of the 169
+    /// kinds of hand}, numbered as `Game.bucket` does before the flop. The actions are
+    /// "fold", "open" and "all-in", which also stands for calling an all-in.
+    #[allow(clippy::type_complexity)]
+    fn strategy(&self) -> Vec<(usize, Vec<(usize, &'static str)>, HashMap<&'static str, Vec<f32>>)> {
+        let play = self.game.strategy(&self.trainer);
+        let mut spots = Vec::new();
+        let mut open = vec![(0u32, vec![])];
+        while let Some((id, before)) = open.pop() {
+            if id & TERMINAL != 0 {
+                continue;
+            }
+            let node = &self.game.tree.nodes[id as usize];
+            let (seat, count) = (node.player as usize, node.actions as usize);
+            let names: &[&'static str] = if count == 3 { &["fold", "open", "all-in"] } else { &["fold", "all-in"] };
+            let mut does = HashMap::new();
+            for (action, (&name, &child)) in names.iter().zip(self.game.tree.children(node)).enumerate() {
+                let chances = (0..HANDS).map(|hand| play[node.slot + hand * count + action]).collect();
+                does.insert(name, chances);
+                let mut next = before.clone();
+                if name != "fold" {
+                    next.push((seat, name));
+                }
+                open.push((child, next));
+            }
+            spots.push((seat, before, does));
+        }
+        spots
+    }
+
+    /// For each seat, what it could gain per hand by playing differently while the others
+    /// keep their strategy: (low, high) estimates from `deals` random hands.
+    ///
+    /// With `playing`, everyone follows the strategy of that other trainer instead, which
+    /// must have the same stacks and blinds. That tells, for example, what it costs in
+    /// prize money to play for chips.
+    #[pyo3(signature = (deals, threads=4, seed=1, playing=None))]
+    fn gains(
+        &self,
+        py: Python<'_>,
+        deals: u64,
+        threads: usize,
+        seed: u64,
+        playing: Option<PyRef<'_, PyPushFold>>,
+    ) -> PyResult<Vec<(f64, f64)>> {
+        let all_in = match &playing {
+            Some(other) if !self.game.same_table(&other.game) => {
+                return Err(PyValueError::new_err("the other trainer has other stacks or blinds"));
+            }
+            Some(other) => other.game.strategy(&other.trainer),
+            None => self.game.strategy(&self.trainer),
+        };
+        Ok(py.detach(|| self.game.gains(&all_in, deals, threads, seed)))
+    }
+}
+
 #[pymodule]
 fn holdem(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_class::<PyHand>()?;
     module.add_class::<PyGame>()?;
     module.add_class::<PyStrategy>()?;
     module.add_class::<PyTrainer>()?;
+    module.add_class::<PyPushFold>()?;
     module.add_function(wrap_pyfunction!(rank_hand, module)?)?;
     module.add_function(wrap_pyfunction!(hand_future, module)?)?;
     module.add_function(wrap_pyfunction!(build_buckets, module)?)?;
