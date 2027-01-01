@@ -5,13 +5,15 @@
 //! The bot: `buckets` groups similar hands and `tree` limits the bet sizes, which
 //! together shrink the game until a table can hold a strategy for all of it. `mccfr`
 //! fills that table by self-play, `play` runs matches with it, `lbr` measures how much a
-//! trained strategy can be beaten, and `leduc` is a small game for testing the trainer.
+//! trained strategy can be beaten, and `leduc` and `kuhn` are small games for testing the
+//! trainer.
 //!
 //! `python` exposes all of it to Python and holds no logic of its own.
 
 pub mod buckets;
 pub mod cards;
 pub mod game;
+pub mod kuhn;
 pub mod lbr;
 pub mod leduc;
 pub mod mccfr;

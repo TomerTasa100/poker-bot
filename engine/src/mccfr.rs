@@ -1,6 +1,10 @@
 //! The trainer: counterfactual regret minimization, with sampling (external-sampling
 //! MCCFR), on any game given as a betting tree and a way to deal.
 //!
+//! With more than two players one thing differs, and `record` explains it. There is also no
+//! promise then that self-play ends at a Nash equilibrium, so what comes out has to be
+//! measured.
+//!
 //! It is the method of `cfr.py`, changed in three ways so that it fits a big game:
 //!
 //! - Sampling. An iteration deals one random hand instead of walking every deal. The
@@ -15,7 +19,7 @@ use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::thread;
 use std::time::{Duration, Instant};
 
-use crate::game::Action;
+use crate::game::{Action, MAX_PLAYERS};
 use crate::random::Rng;
 use crate::tree::{Node, Tree, TERMINAL};
 
@@ -25,11 +29,47 @@ const LOWEST_REGRET: f64 = -1e7;
 const STRATEGY_FILE: &[u8; 8] = b"HOLDEMS1";
 
 /// What the trainer needs to know about the cards of one deal.
+pub trait Cards {
+    /// The bucket of a seat's hand in a betting round.
+    fn bucket(&self, seat: usize, street: usize) -> usize;
+    /// What `seat` wins at the end of a hand.
+    fn payoff(&self, tree: &Tree, terminal: u32, seat: usize) -> f32;
+}
+
+/// The cards of two players with equal stacks, where one wins what the other loses.
 pub struct Deal {
     /// The bucket of each seat's hand in each betting round.
     pub bucket: [[u16; 4]; 2],
     /// 1 if seat 0 wins a showdown, -1 if seat 1 does, 0 for a tie.
     pub winner: f32,
+}
+
+impl Cards for Deal {
+    fn bucket(&self, seat: usize, street: usize) -> usize {
+        self.bucket[seat][street] as usize
+    }
+
+    fn payoff(&self, tree: &Tree, terminal: u32, seat: usize) -> f32 {
+        let chips = tree.payoff(terminal, self.winner);
+        if seat == 0 { chips } else { -chips }
+    }
+}
+
+/// The cards of a table of any size, for a tree made by `Tree::for_table`.
+pub struct TableDeal {
+    pub bucket: [[u16; 4]; MAX_PLAYERS],
+    /// How strong each seat's hand is at a showdown. Equal hands split.
+    pub strength: [u32; MAX_PLAYERS],
+}
+
+impl Cards for TableDeal {
+    fn bucket(&self, seat: usize, street: usize) -> usize {
+        self.bucket[seat][street] as usize
+    }
+
+    fn payoff(&self, tree: &Tree, terminal: u32, seat: usize) -> f32 {
+        tree.table_payoffs(terminal, &self.strength)[seat] as f32
+    }
 }
 
 pub enum Budget {
@@ -70,9 +110,10 @@ impl Trainer {
     }
 
     /// One block of training. Returns the number of deals played.
-    pub fn train<D>(&mut self, tree: &Tree, deal: &D, threads: usize, budget: Budget, seed: u64) -> u64
+    pub fn train<C, D>(&mut self, tree: &Tree, deal: &D, threads: usize, budget: Budget, seed: u64) -> u64
     where
-        D: Fn(&mut Rng) -> Deal + Sync,
+        C: Cards,
+        D: Fn(&mut Rng) -> C + Sync,
     {
         let threads = threads.max(1) as u64;
         let start = Instant::now();
@@ -94,8 +135,14 @@ impl Trainer {
                         }
                         for _ in 0..16 {
                             let deal = deal(&mut rng);
-                            this.walk(tree, 0, 0, &deal, &mut rng);
-                            this.walk(tree, 0, 1, &deal, &mut rng);
+                            for learner in 0..tree.players {
+                                this.walk(tree, 0, learner, &deal, &mut rng);
+                            }
+                            if tree.players > 2 {
+                                for player in 0..tree.players {
+                                    this.record(tree, 0, player, &deal, &mut rng);
+                                }
+                            }
                         }
                         done += 16;
                     }
@@ -116,10 +163,9 @@ impl Trainer {
     }
 
     /// Returns the chips `learner` wins from this point, with the current strategies.
-    fn walk(&self, tree: &Tree, id: u32, learner: usize, deal: &Deal, rng: &mut Rng) -> f32 {
+    fn walk<C: Cards>(&self, tree: &Tree, id: u32, learner: usize, deal: &C, rng: &mut Rng) -> f32 {
         if id & TERMINAL != 0 {
-            let chips = tree.payoff(id, deal.winner);
-            return if learner == 0 { chips } else { -chips };
+            return deal.payoff(tree, id, learner);
         }
         let node = &tree.nodes[id as usize];
         let count = node.actions as usize;
@@ -131,15 +177,11 @@ impl Trainer {
 
         if node.player as usize != learner {
             // The opponent plays one action, drawn from its strategy.
-            for (played, probability) in self.played[row..row + count].iter().zip(strategy) {
-                played.set(played.get() + probability as f64);
+            if tree.players == 2 {
+                self.add_played(row, &strategy[..count]);
             }
-            let mut left = rng.unit();
-            let choice = strategy[..count].iter().position(|&probability| {
-                left -= probability;
-                left < 0.0
-            });
-            return self.walk(tree, children[choice.unwrap_or(count - 1)], learner, deal, rng);
+            let choice = draw(&strategy[..count], rng);
+            return self.walk(tree, children[choice], learner, deal, rng);
         }
 
         // The learner tries everything, and remembers how each action compared.
@@ -153,6 +195,40 @@ impl Trainer {
             regret.set((regret.get() + (value - average) as f64).max(LOWEST_REGRET));
         }
         average
+    }
+
+    /// Adds `player`'s current strategy to the average, for more than two players.
+    ///
+    /// The average must count a situation by how often the player's own choices lead to it.
+    /// With two players `walk` gets that for free: it reaches an opponent's decision by the
+    /// opponent's own draws and by every action of the learner. With more players it gets
+    /// there by the draws of the other opponents too, and their habits would leak into the
+    /// average. So here the player draws its own actions, and everyone else tries all of
+    /// theirs, as in Brown and Sandholm, "Superhuman AI for multiplayer poker" (2019).
+    fn record<C: Cards>(&self, tree: &Tree, id: u32, player: usize, deal: &C, rng: &mut Rng) {
+        if id & TERMINAL != 0 {
+            return;
+        }
+        let node = &tree.nodes[id as usize];
+        let children = tree.children(node);
+        if node.player as usize != player {
+            for &child in children {
+                self.record(tree, child, player, deal, rng);
+            }
+            return;
+        }
+        let count = node.actions as usize;
+        let row = row(node, deal);
+        let mut strategy = [0.0; MAX_ACTIONS];
+        match_regrets(&self.regret[row..row + count], &mut strategy[..count]);
+        self.add_played(row, &strategy[..count]);
+        self.record(tree, children[draw(&strategy[..count], rng)], player, deal, rng);
+    }
+
+    fn add_played(&self, row: usize, strategy: &[f32]) {
+        for (played, &probability) in self.played[row..row + strategy.len()].iter().zip(strategy) {
+            played.set(played.get() + probability as f64);
+        }
     }
 
     /// The trained strategy at one info set: how often each action was played.
@@ -192,8 +268,18 @@ impl Trainer {
     }
 }
 
-fn row(node: &Node, deal: &Deal) -> usize {
-    let bucket = deal.bucket[node.player as usize][node.street as usize] as usize;
+/// Draw an action from a strategy.
+fn draw(strategy: &[f32], rng: &mut Rng) -> usize {
+    let mut left = rng.unit();
+    let choice = strategy.iter().position(|&probability| {
+        left -= probability;
+        left < 0.0
+    });
+    choice.unwrap_or(strategy.len() - 1)
+}
+
+fn row<C: Cards>(node: &Node, deal: &C) -> usize {
+    let bucket = deal.bucket(node.player as usize, node.street as usize);
     node.slot + bucket * node.actions as usize
 }
 

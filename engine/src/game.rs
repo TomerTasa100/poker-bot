@@ -237,56 +237,28 @@ impl Hand {
         if !self.over {
             return Err("the hand is not over yet".into());
         }
-        let mut payoffs = self.paid.map(|paid| -(paid as i32));
-        let in_hand = self.in_hand();
-        if in_hand.count_ones() == 1 {
-            payoffs[in_hand.trailing_zeros() as usize] += self.pot() as i32;
-            return Ok(payoffs);
-        }
-
         let board = card_set(&self.board);
         let mut strengths = [0; MAX_PLAYERS];
-        for seat in seats_in(in_hand) {
-            strengths[seat] = strength(board | card_set(&self.hole[seat]));
-        }
-        for (amount, seats) in self.pot_layers() {
-            let best = seats_in(seats).map(|seat| strengths[seat]).max().unwrap_or(0);
-            let winners = seats_in(seats)
-                .filter(|&seat| strengths[seat] == best)
-                .fold(0u16, |set, seat| set | 1 << seat);
-            let share = amount / winners.count_ones();
-            for seat in seats_in(winners) {
-                payoffs[seat] += share as i32;
+        if self.in_hand().count_ones() > 1 {
+            for seat in seats_in(self.in_hand()) {
+                strengths[seat] = strength(board | card_set(&self.hole[seat]));
             }
-            // Chips that do not divide go to the winner closest to the button's left.
-            let odd_chips = amount % winners.count_ones();
-            payoffs[winners.trailing_zeros() as usize] += odd_chips as i32;
         }
-        Ok(payoffs)
+        Ok(settle(self.players, &self.paid, self.folded, &strengths))
+    }
+
+    /// Chips each seat put in during the whole hand.
+    pub fn paid(&self) -> &[u32; MAX_PLAYERS] {
+        &self.paid
+    }
+
+    /// The seats that folded, one bit per seat.
+    pub fn folded(&self) -> u16 {
+        self.folded
     }
 
     fn pot_layers(&self) -> impl Iterator<Item = (u32, u16)> {
-        let mut layers = [(0, 0); MAX_PLAYERS];
-        let mut count = 0;
-        let mut level = 0;
-        while let Some(next) = self.paid.iter().copied().filter(|&paid| paid > level).min() {
-            let mut amount = 0;
-            let mut seats = 0;
-            for seat in (0..self.players).filter(|&seat| self.paid[seat] >= next) {
-                amount += next - level;
-                seats |= 1 << seat;
-            }
-            seats &= !self.folded;
-            // Layers that differ only by the chips of players who folded are one pot.
-            if count > 0 && layers[count - 1].1 == seats {
-                layers[count - 1].0 += amount;
-            } else {
-                layers[count] = (amount, seats);
-                count += 1;
-            }
-            level = next;
-        }
-        layers.into_iter().take(count)
+        pot_layers(self.players, &self.paid, self.folded)
     }
 
     fn in_hand(&self) -> u16 {
@@ -377,6 +349,61 @@ impl Hand {
         self.paid[owner] -= extra;
         self.stacks[owner] += extra;
     }
+}
+
+/// Chips each seat won or lost, given what each put in, who folded, and how strong the hand
+/// of each of the others is. They always add up to zero.
+pub fn settle(
+    players: usize,
+    paid: &[u32; MAX_PLAYERS],
+    folded: u16,
+    strengths: &[u32; MAX_PLAYERS],
+) -> [i32; MAX_PLAYERS] {
+    let mut payoffs = paid.map(|paid| -(paid as i32));
+    let in_hand = ((1 << players) - 1) & !folded;
+    if in_hand.count_ones() == 1 {
+        payoffs[in_hand.trailing_zeros() as usize] += paid.iter().sum::<u32>() as i32;
+        return payoffs;
+    }
+    for (amount, seats) in pot_layers(players, paid, folded) {
+        let best = seats_in(seats).map(|seat| strengths[seat]).max().unwrap_or(0);
+        let winners = seats_in(seats)
+            .filter(|&seat| strengths[seat] == best)
+            .fold(0u16, |set, seat| set | 1 << seat);
+        let share = amount / winners.count_ones();
+        for seat in seats_in(winners) {
+            payoffs[seat] += share as i32;
+        }
+        // Chips that do not divide go to the winner closest to the button's left.
+        let odd_chips = amount % winners.count_ones();
+        payoffs[winners.trailing_zeros() as usize] += odd_chips as i32;
+    }
+    payoffs
+}
+
+/// The pots as (chips, seats that can win them), main pot first.
+fn pot_layers(players: usize, paid: &[u32; MAX_PLAYERS], folded: u16) -> impl Iterator<Item = (u32, u16)> {
+    let mut layers = [(0, 0); MAX_PLAYERS];
+    let mut count = 0;
+    let mut level = 0;
+    while let Some(next) = paid.iter().copied().filter(|&paid| paid > level).min() {
+        let mut amount = 0;
+        let mut seats = 0;
+        for seat in (0..players).filter(|&seat| paid[seat] >= next) {
+            amount += next - level;
+            seats |= 1 << seat;
+        }
+        seats &= !folded;
+        // Layers that differ only by the chips of players who folded are one pot.
+        if count > 0 && layers[count - 1].1 == seats {
+            layers[count - 1].0 += amount;
+        } else {
+            layers[count] = (amount, seats);
+            count += 1;
+        }
+        level = next;
+    }
+    layers.into_iter().take(count)
 }
 
 fn seats_in(mut set: u16) -> impl Iterator<Item = usize> {

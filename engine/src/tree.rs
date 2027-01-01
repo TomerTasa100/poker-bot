@@ -5,7 +5,7 @@
 //! every amount in it is a legal one and its payoffs are the engine's.
 
 use crate::buckets::BUCKETS;
-use crate::game::{Action, Hand};
+use crate::game::{settle, Action, Hand, MAX_PLAYERS};
 
 /// Marks a child that ends the hand: the rest of the number is a place in `terminals`.
 pub const TERMINAL: u32 = 1 << 31;
@@ -51,11 +51,25 @@ pub struct Terminal {
     pub chips: f32,
 }
 
+/// The end of a hand at a table of any size: what each seat put in, and who folded. What
+/// each seat wins follows from that and the cards, side pots included.
+#[derive(Clone, Copy)]
+pub struct TableEnd {
+    pub paid: [u32; MAX_PLAYERS],
+    /// One bit per seat.
+    pub folded: u16,
+}
+
 pub struct Tree {
+    pub players: usize,
     pub nodes: Vec<Node>,
     pub children: Vec<u32>,
     pub moves: Vec<Action>,
+    /// How hands end in a two-player tree with equal stacks.
     pub terminals: Vec<Terminal>,
+    /// How hands end in a tree made by `for_table`, which leaves `terminals` empty.
+    pub ends: Vec<TableEnd>,
+    table: bool,
     pub buckets: [usize; 4],
     /// Numbers in a strategy table.
     pub slots: usize,
@@ -63,7 +77,32 @@ pub struct Tree {
 
 impl Tree {
     pub fn new(buckets: [usize; 4]) -> Tree {
-        Tree { nodes: vec![], children: vec![], moves: vec![], terminals: vec![], buckets, slots: 0 }
+        Tree {
+            players: 2,
+            nodes: vec![],
+            children: vec![],
+            moves: vec![],
+            terminals: vec![],
+            ends: vec![],
+            table: false,
+            buckets,
+            slots: 0,
+        }
+    }
+
+    /// An empty tree for a table of any size. Its hands end with `add_end`.
+    pub fn for_table(players: usize, buckets: [usize; 4]) -> Tree {
+        Tree { players, table: true, ..Tree::new(buckets) }
+    }
+
+    /// The hold'em tree of a table with these stacks, which may differ. Seats are those of
+    /// `Hand`. It grows very fast with the players and the stacks: see README.md.
+    pub fn holdem_table(stacks: &[u32], small_blind: u32, big_blind: u32, sizes: &BetSizes) -> Result<Tree, String> {
+        let mut tree = Tree::for_table(stacks.len(), BUCKETS);
+        let deck: Vec<u8> = (0..stacks.len() as u8 * 2 + 5).collect();
+        let hand = Hand::new(stacks, small_blind, big_blind, &deck)?;
+        tree.grow(&hand, 0, sizes);
+        Ok(tree)
     }
 
     /// The two-player hold'em tree. Seat 0 is the big blind, seat 1 the button.
@@ -78,6 +117,9 @@ impl Tree {
 
     fn grow(&mut self, hand: &Hand, raises: usize, sizes: &BetSizes) -> u32 {
         let Some(seat) = hand.player_to_act() else {
+            if self.table {
+                return self.add_end(TableEnd { paid: *hand.paid(), folded: hand.folded() });
+            }
             let showdown = !hand.has_folded(0) && !hand.has_folded(1);
             let chips = if showdown { hand.pot() / 2 } else { 0 } as f32;
             let chips = if showdown { chips } else { hand.payoffs().unwrap()[0] as f32 };
@@ -124,6 +166,11 @@ impl Tree {
         (self.terminals.len() - 1) as u32 | TERMINAL
     }
 
+    pub fn add_end(&mut self, end: TableEnd) -> u32 {
+        self.ends.push(end);
+        (self.ends.len() - 1) as u32 | TERMINAL
+    }
+
     /// Adds a decision point. Its children are set afterwards with `set_child`.
     pub fn add_node(&mut self, player: usize, street: usize, moves: &[Action], pot: u32, to_call: u32) -> u32 {
         self.nodes.push(Node {
@@ -159,6 +206,12 @@ impl Tree {
     pub fn payoff(&self, terminal: u32, winner: f32) -> f32 {
         let end = &self.terminals[(terminal ^ TERMINAL) as usize];
         if end.showdown { winner * end.chips } else { end.chips }
+    }
+
+    /// Chips each seat wins at the end of a hand at a table. `strengths` ranks the hands.
+    pub fn table_payoffs(&self, terminal: u32, strengths: &[u32; MAX_PLAYERS]) -> [i32; MAX_PLAYERS] {
+        let end = &self.ends[(terminal ^ TERMINAL) as usize];
+        settle(self.players, &end.paid, end.folded, strengths)
     }
 
     /// Rows in a strategy table: one for each decision point and bucket.
@@ -216,5 +269,56 @@ mod tests {
             showdowns += tree.terminals[(id ^ TERMINAL) as usize].showdown as u32;
         }
         assert!(showdowns > 2000);
+    }
+
+    fn size(tree: &Tree) -> (usize, usize) {
+        (tree.nodes.len(), tree.slots)
+    }
+
+    /// The sizes were counted by a separate program that shares no code with this one.
+    #[test]
+    fn tables_have_the_sizes_counted_elsewhere() {
+        let sizes = BetSizes::default();
+        let table = |stacks: &[u32], sizes| size(&Tree::holdem_table(stacks, 1, 2, sizes).unwrap());
+        assert_eq!(table(&[200; 2], &sizes), size(&Tree::holdem(200, 1, 2, &sizes)));
+        assert_eq!(table(&[40; 3], &sizes), (32_590, 15_359_283));
+        let short = BetSizes { preflop: vec![vec![1.0]], postflop: vec![vec![0.67]] };
+        assert_eq!(table(&[40; 4], &short), (16_912, 7_303_991));
+    }
+
+    /// As `payoffs_are_the_engines`, with more players and uneven stacks.
+    #[test]
+    fn table_payoffs_are_the_engines() {
+        let mut rng = Rng::new(4, 0);
+        let mut deck: [Card; 52] = std::array::from_fn(|card| card as Card);
+        let sizes = BetSizes { preflop: vec![vec![1.0]], postflop: vec![vec![0.67]] };
+        let mut side_pots = 0;
+        for stacks in [&[7, 30][..], &[25, 9, 40], &[1, 30, 12], &[8, 30, 15, 21], &[5, 12, 3, 9, 14, 7]] {
+            let players = stacks.len();
+            let tree = Tree::holdem_table(stacks, 1, 2, &sizes).unwrap();
+            for _ in 0..4_000 {
+                rng.shuffle(&mut deck, players * 2 + 5);
+                let mut hand = Hand::new(stacks, 1, 2, &deck).unwrap();
+                let mut id = 0;
+                while id & TERMINAL == 0 {
+                    let node = &tree.nodes[id as usize];
+                    assert_eq!(hand.player_to_act(), Some(node.player as usize));
+                    assert_eq!((hand.street(), hand.pot()), (node.street as usize, node.pot));
+                    let choice = rng.below(node.actions as u32) as usize;
+                    hand.act(tree.moves(node)[choice]).unwrap();
+                    id = tree.children(node)[choice];
+                }
+                let board = card_set(&deck[players * 2..players * 2 + 5]);
+                let mut strengths = [0; MAX_PLAYERS];
+                for seat in 0..players {
+                    strengths[seat] = strength(board | card_set(&deck[seat * 2..seat * 2 + 2]));
+                }
+                let won = tree.table_payoffs(id, &strengths);
+                assert_eq!(won, hand.payoffs().unwrap());
+                assert_eq!(won.iter().sum::<i32>(), 0);
+                side_pots += (hand.pots().len() > 1) as u32;
+            }
+        }
+        assert!(side_pots > 500, "only {side_pots} hands had side pots");
     }
 }

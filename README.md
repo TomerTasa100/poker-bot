@@ -449,16 +449,40 @@ in memory, so stopping the server ends the open match, though the saved hands st
 the tree the bot judges its hand against a random hand, which is crude against a player
 who bets big only with strong hands.
 
+## Towards tables of more than two
+
+The trainer, the betting tree and the payouts now take any number of players. The hold'em bot
+itself is still a two-player bot. `engine/src/kuhn.rs` and `kuhn_table.py` are Kuhn Poker
+for two to four players, to check the trainer where the answer can be worked out exactly.
+
+With more than two players, self-play has no promise of reaching a Nash equilibrium. So
+`deviation_gains` in `evaluate.py` measures it: how much could each player gain by playing
+differently, if the others did not change? The largest gain of any player, in chips per hand
+with an ante of 1, for three seeds:
+
+| Players | 30,000 deals | 300,000 deals | 3 million deals |
+|---|---|---|---|
+| 2 | 0.0035 to 0.0085 | 0.0004 to 0.0009 | 0.0006 to 0.0011 |
+| 3 | 0.0044 to 0.0138 | 0.0015 to 0.0074 | 0.0008 to 0.0010 |
+| 4 | 0.0111 to 0.0159 | 0.0013 to 0.0031 | 0.0004 to 0.0017 |
+
+With more than two players the average strategy is collected in a walk of its own (`record`
+in `mccfr.rs`), because the two-player way also counts the habits of the other opponents.
+On Kuhn the two ways measured about the same, so the reason for it is the theory, not a
+result. The walk tries every action of every opponent, which will be too slow for a big
+tree.
+
 ## Files
 
 - `kuhn.py`, `leduc.py`: the rules of each game
 - `cfr.py`: the trainer, shared by both games
 - `evaluate.py`: exact value and exploitability, independent of the trainer
 - `train.py`, `train_leduc.py`: run the training and print the results
+- `kuhn_table.py`: Kuhn for two to four players
 - `tests/`: check the rules and the evaluator, then the trainer
 - `engine/`: Rust. The rules: `cards.rs` ranks hands, `game.rs` plays a hand. The bot:
   `buckets.rs` groups hands, `tree.rs` builds the betting tree, `mccfr.rs` trains,
-  `play.rs` runs matches, `leduc.rs` is the small game that tests the trainer
+  `play.rs` runs matches, `leduc.rs` and `kuhn.rs` are the small games that test the trainer
 - `show_hand.py`, `compare_pokerkit.py`: watch the engine play, and check it
 - `build_buckets.py`, `train_holdem.py`, `show_bot.py`: build, train and look at the bot
 - `play.py`: run the table in the browser. `share.sh`: open it to friends by a link

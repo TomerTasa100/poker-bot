@@ -11,6 +11,7 @@ use crate::buckets::{self, Buckets};
 use crate::cards::{card_name, card_set, category, parse_card, strength, Card, CATEGORIES, DECK_SIZE};
 use crate::game::{Action, Hand};
 use crate::lbr::{self, Moves};
+use crate::kuhn;
 use crate::leduc;
 use crate::mccfr::{Blueprint, Budget, Trainer};
 use crate::play::{self, Player};
@@ -190,6 +191,24 @@ fn build_buckets(py: Python<'_>, path: &str, threads: usize) -> PyResult<()> {
 #[pyo3(signature = (deals, blocks=20, threads=1, seed=1))]
 fn solve_leduc(py: Python<'_>, deals: u64, blocks: u64, threads: usize, seed: u64) -> HashMap<String, Vec<f32>> {
     py.detach(|| leduc::solve_leduc(deals, blocks.max(1), threads, seed))
+}
+
+/// Train on Kuhn poker with 2 to 4 players, by sampling `deals` random hands. Returns {info
+/// set: probability of each action}, with the info sets named as in `kuhn_table.py`.
+#[pyfunction]
+#[pyo3(signature = (players, deals, blocks=20, threads=1, seed=1))]
+fn solve_kuhn(
+    py: Python<'_>,
+    players: usize,
+    deals: u64,
+    blocks: u64,
+    threads: usize,
+    seed: u64,
+) -> PyResult<HashMap<String, Vec<f32>>> {
+    if !(2..=4).contains(&players) {
+        return Err(PyValueError::new_err("Kuhn is played here by 2 to 4 players"));
+    }
+    Ok(py.detach(|| kuhn::solve_kuhn(players, deals, blocks.max(1), threads, seed)))
 }
 
 struct Abstraction {
@@ -486,6 +505,7 @@ fn holdem(module: &Bound<'_, PyModule>) -> PyResult<()> {
     module.add_function(wrap_pyfunction!(hand_future, module)?)?;
     module.add_function(wrap_pyfunction!(build_buckets, module)?)?;
     module.add_function(wrap_pyfunction!(solve_leduc, module)?)?;
+    module.add_function(wrap_pyfunction!(solve_kuhn, module)?)?;
     let deck: Vec<String> = (0..DECK_SIZE as Card).map(card_name).collect();
     module.add("DECK", deck)
 }
