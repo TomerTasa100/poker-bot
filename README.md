@@ -2,6 +2,36 @@
 
 Teaching a computer to play poker from self-play, one game size at a time.
 
+![The table in the browser: the bot bets 9 on the turn and waits for an answer](docs/img/table.png)
+
+*The bot at the table (the page is in Hebrew). It has just bet 9 into a pot of 14, and the
+player has to fold, call or raise.*
+
+Nobody told the bot how to play. It knows the rules, plays against itself, and learns from
+what it regrets. The same idea is tried on three games, each far bigger than the last:
+
+| Game | Situations the bot tells apart | How good it is |
+|---|---|---|
+| Kuhn Poker, 3 cards | 12 | A perfect opponent wins 0.0007 chips per hand |
+| Leduc Poker, 6 cards | 288 | A perfect opponent wins 0.0031 chips per hand |
+| No-limit Texas hold'em, 2 players | 3,729,532, after grouping similar hands | Beats every simple bot, but a player who knows its strategy can still win a lot ([step 5](#how-much-can-the-bot-be-beaten)) |
+
+```mermaid
+flowchart LR
+    rules["<b>Rules</b><br/>engine in Rust"] --> small["<b>A smaller game</b><br/>similar hands grouped,<br/>a short menu of bets"]
+    small --> train["<b>Self-play</b><br/>1.2 billion deals<br/>in 30 minutes"]
+    train --> strategy["<b>Strategy</b><br/>a chance for each action<br/>in each situation"]
+    strategy --> table["<b>Table</b><br/>play it in the browser"]
+    strategy --> attack["<b>Attacker</b><br/>looks for weak spots"]
+```
+
+> **In progress:** stacks that carry over from hand to hand. Until that work is finished, the
+> table also needs the strategies that `train_depths.py` trains. To try the page without any
+> training, run `play.py --stand-in`, which plays a simple random bot.
+
+The charts are drawn by `docs/figures.py` from the result files in `data/` and from the
+trained bot.
+
 ## Step 1: Kuhn Poker
 
 Three cards (J, Q, K), two players, one bet. It is the smallest poker game that
@@ -11,6 +41,15 @@ bot can be checked against the exact answer.
 The bot learns with Counterfactual Regret Minimization (CFR). It starts from
 random play, plays both sides, and shifts towards the actions it regrets not
 having taken. The average of everything it played converges to a Nash equilibrium.
+
+```mermaid
+flowchart LR
+    deal["Deal a hand"] --> play["Play it<br/>against itself"]
+    play --> ask["At every decision:<br/>what would each other<br/>action have won?"]
+    ask --> regret["Add the difference<br/>to that action's <b>regret</b>"]
+    regret --> shift["Play actions with<br/>more regret more often"]
+    shift --> deal
+```
 
     python3 train.py                      # train and print the strategy
     python3 train.py --bet 0.5            # same game with a smaller bet
@@ -27,6 +66,16 @@ Needs Python 3.9 or later and nothing else.
 
 Exploitability is what a perfect opponent wins against the strategy, averaged over
 both seats.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/kuhn-bluffing-dark.svg">
+  <img alt="How often the trained Kuhn bot bets or calls with a jack, a queen and a king" src="docs/img/kuhn-bluffing-light.svg" width="760">
+</picture>
+
+The jack is the worst card and can never win a showdown, yet the bot bets it about one time
+in five when it opens, and one time in three after a check. Nobody programmed that. If it
+bet only with the king, an opponent would simply fold, so the bluffs are what gets the king
+paid. It never bets the queen: worse cards fold to the bet and better ones call.
 
 ## Step 2: Leduc Poker
 
@@ -50,6 +99,11 @@ raising, a card that appears halfway, and 288 different situations instead of 12
 | 1,000 | 0.03981 |
 | 10,000 | 0.01015 |
 | 100,000 | 0.00314 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/convergence-dark.svg">
+  <img alt="Exploitability falling with training in Kuhn and in Leduc" src="docs/img/convergence-light.svg" width="760">
+</picture>
 
 There is no simple fraction to compare with here, but the measurement gives its own
 proof: after 100,000 iterations the first player's exact value must lie between
@@ -123,6 +177,15 @@ table with a row for every situation, so the bot learns a smaller game:
 - **A menu of bets.** A third of the pot, two thirds, the pot, or all-in. A raise over a
   bet is the pot or all-in. Before the flop the first raise is half the pot or the pot.
 
+Why group by the spread and not by the average? These two hands win equally often against a
+random hand, and should be played very differently. The pair is a fair hand now and mostly
+stays one. The flush draw will be either very strong or nearly worthless:
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/futures-dark.svg">
+  <img alt="Final strength of a middle pair and of a flush draw with the same average" src="docs/img/futures-light.svg" width="760">
+</picture>
+
 That leaves 18,652 decision points (28 before the flop, 352 on the flop, 2,752 on the
 turn, 15,520 on the river), 3,729,532 situations the bot tells apart, and 10,076,889
 numbers to learn.
@@ -179,6 +242,11 @@ match against them is 4 million hands, and the last column is 16 million.
 | 32 | 15.0 | 606 million | +187.1 ±2.3 | +173.4 ±1.4 | +156.9 ±2.6 | +59.3 ±1.3 | +0.5 ±0.4 |
 | 64 | 30.0 | 1,216 million | +188.5 ±2.3 | +166.8 ±1.4 | +165.9 ±2.6 | +59.7 ±1.3 |  |
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/training-dark.svg">
+  <img alt="The bot's winnings against four simple bots during training" src="docs/img/training-light.svg" width="760">
+</picture>
+
 The last version beats every earlier one, and the gap halves each time the training
 doubles, which is how a converging run looks. It wins less from the simple bots than the
 first version did. That is expected: the first version learned against an opponent that
@@ -186,11 +254,25 @@ still played almost at random, so it bets every good hand hard, which is what ex
 bot that calls everything. The last version learned against a good opponent and is built
 to be hard to exploit, not to exploit.
 
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/starting-hands-dark.svg">
+  <img alt="How often the bot folds, calls and raises with each of the 169 starting hands" src="docs/img/starting-hands-light.svg" width="760">
+</picture>
+
 The bot bluffs, as in Kuhn. On the river, after the button raised before the flop and
 both players checked every street, the button bets its weakest fifth of hands every time,
 checks hands that beat 30% to 50% of random hands about 98% of the time, and bets again
 from about 60% up. Before the flop the button folds 11% of its hands, calls 15% and
 raises the rest.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/river-dark.svg">
+  <img alt="How often the bot bets on the river by the strength of its hand" src="docs/img/river-light.svg" width="760">
+</picture>
+
+This is the shape of the Kuhn strategy again, now learned in a game with millions of
+situations: bet the hands that want a call, bet the hands that can win only if the opponent
+folds, and check the ones in between.
 
 What this step leaves open: the bot knows only the bet sizes on its menu, every opponent
 above plays from the same menu, and nothing here says how much a perfect opponent could
@@ -214,6 +296,12 @@ decision of the bot it shows the group its hand is in, how often that group beat
 hand, the pot and the price of a call, the chance its strategy gave each action, and the
 action that was drawn.
 
+<img alt="The bot's reasons for a raise before the flop, with the chance of each action" src="docs/img/why.png" width="550">
+
+*Why did the bot raise to 4 with J♠ 7♦? The bars are the chances its strategy gave to
+folding, calling 1, raising to 4 (64%, the one that was drawn), raising to 6 (36%) and going
+all-in.*
+
 To let friends play from their own phones, run `./share.sh` beside the running table. It
 prints a temporary link, made with `cloudflared`, that works until the script is stopped.
 The table keeps at most 200 matches at once.
@@ -232,6 +320,11 @@ and B is read as A with chance (B - x)(1 + A) / ((B - A)(1 + x)). No bet counts 
 and all-in is the largest size. Each bet is read once, and the reading holds for the rest
 of the hand. A fixed rounding rule would be easier to exploit: bet just under the border
 and get the answer meant for a much smaller bet.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/translation-dark.svg">
+  <img alt="The chance that a real bet is read as each size on the bot's menu" src="docs/img/translation-light.svg" width="760">
+</picture>
 
 After a bet was read as another size, the real pot and the reduced pot differ, and the two
 games can fall out of step. The rules for that are written out at the top of
@@ -263,6 +356,11 @@ only with strong hands.
 | honest half | strong hands bet half the pot, no bluffs | +47.4 ±0.9 | 1.2% |
 | honest 1.5 | strong hands bet 1.5 pots, no bluffs | +16.2 ±1.0 | 2.0% |
 | honest 3 | strong hands bet three pots, no bluffs | +31.4 ±1.1 | 2.7% |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/off-menu-dark.svg">
+  <img alt="The bot's result against 14 opponents that bet sizes off its menu" src="docs/img/off-menu-light.svg" width="760">
+</picture>
 
 The measurement found a leak. A player who bets three pots at every chance, whatever his
 cards, should lose a lot, and he won from the first version: the bot's result was -20.0
@@ -309,6 +407,11 @@ checks or calls before the flop.
 | 16 | 7.5 | +93.4 ±8.9 | +121.2 ±7.8 |
 | 32 | 15.0 | +94.3 ±9.0 | +123.6 ±7.9 |
 | 64 | 30.0 | +95.5 ±9.0 | +133.0 ±7.9 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/attacker-dark.svg">
+  <img alt="What the attacker wins from each version of the bot" src="docs/img/attacker-light.svg" width="760">
+</picture>
 
 Is the attacker right? Its parts are tested on cases worked out by hand. Two more tests
 need the data files (`cargo test --release -- --ignored`): one checks that at every
@@ -370,6 +473,7 @@ who bets big only with strong hands.
 - `table/`: `server.py` and `match.py` play a match over HTTP, with the contract in
   `api.md`. `store.py` saves the hands. `bot.py` and `translate.py` put the trained bot at
   a real table. `stand_in.py` is a simple bot for trying the page. `web/` is the page
+- `docs/figures.py`: draws the charts of this file into `docs/img/`
 - `engine/src/lbr.rs`: the attacker
 - `measure_translation.py`, `measure_exploit.py`: the two measurements of step 5
 - `data/`: the buckets, the trained strategies and the saved hands (not in git), and the
