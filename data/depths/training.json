@@ -296,6 +296,140 @@
      1.3
     ]
    }
+  },
+  {
+   "stack": 80,
+   "big_blinds": 40.0,
+   "decisions": 7416,
+   "info_sets": 1482456,
+   "file": "bot-080.bin",
+   "minutes": 5.8,
+   "deals": 268851216,
+   "against": {
+    "random": [
+     110.9,
+     2.5
+    ],
+    "caller": [
+     154.4,
+     2.1
+    ],
+    "shover": [
+     60.7,
+     2.7
+    ],
+    "honest": [
+     33.2,
+     1.5
+    ]
+   }
+  },
+  {
+   "stack": 100,
+   "big_blinds": 50.0,
+   "decisions": 9628,
+   "info_sets": 1924732,
+   "file": "bot-100.bin",
+   "minutes": 7.61,
+   "deals": 328208224,
+   "against": {
+    "random": [
+     128.0,
+     2.9
+    ],
+    "caller": [
+     157.8,
+     2.3
+    ],
+    "shover": [
+     84.9,
+     3.2
+    ],
+    "honest": [
+     37.1,
+     1.7
+    ]
+   }
+  },
+  {
+   "stack": 120,
+   "big_blinds": 60.0,
+   "decisions": 11932,
+   "info_sets": 2385532,
+   "file": "bot-120.bin",
+   "minutes": 9.47,
+   "deals": 368570608,
+   "against": {
+    "random": [
+     137.4,
+     3.2
+    ],
+    "caller": [
+     162.1,
+     2.3
+    ],
+    "shover": [
+     90.5,
+     3.5
+    ],
+    "honest": [
+     41.6,
+     1.9
+    ]
+   }
+  },
+  {
+   "stack": 160,
+   "big_blinds": 80.0,
+   "decisions": 15028,
+   "info_sets": 3004732,
+   "file": "bot-160.bin",
+   "minutes": 12.02,
+   "deals": 473469728,
+   "against": {
+    "random": [
+     159.6,
+     3.9
+    ],
+    "caller": [
+     164.9,
+     2.5
+    ],
+    "shover": [
+     117.3,
+     4.3
+    ],
+    "honest": [
+     51.5,
+     2.3
+    ]
+   }
+  },
+  {
+   "stack": 200,
+   "big_blinds": 100.0,
+   "decisions": 18652,
+   "info_sets": 3729532,
+   "file": "bot-200.bin",
+   "copied_from": "data/bot.bin",
+   "against": {
+    "random": [
+     184.3,
+     4.6
+    ],
+    "caller": [
+     168.3,
+     2.7
+    ],
+    "shover": [
+     168.7,
+     5.3
+    ],
+    "honest": [
+     61.4,
+     2.7
+    ]
+   }
   }
  ]
 }

@@ -13,7 +13,9 @@ all-in). At 1.0 it is the bot itself, so it must come out at zero. The others ar
 players built to find a weak spot in the translation: some bet one odd size at every
 chance and never fold, and the "honest" ones bet one odd size with strong hands only.
 
-Writes data/translation.json. Needs data/buckets.bin and data/bot.bin.
+Both players start every hand with 200 chips, the deepest stack the bot trained for.
+
+Writes data/translation.json. Needs data/buckets.bin and the strategies of data/depths.
 """
 
 import argparse
@@ -25,11 +27,13 @@ import time
 
 import holdem
 
-from table.bot import STACK, TableBot, Trained
+from table.bot import TableBot, Trained
+from table.stacks import engine_total, raise_range, shown
 
 DATA = os.path.join(os.path.dirname(os.path.abspath(__file__)), "data")
 LOG = os.path.join(DATA, "translation.json")
 BIG_BLIND = 2
+STACK = 200
 
 
 class ResizedBot(TableBot):
@@ -56,14 +60,14 @@ class SizeBettor:
     def __init__(self, size):
         self.size = size
 
-    def start_hand(self, seat):
+    def start_hand(self, seat, stacks):
         pass
 
     def saw(self, hand, action, amount=0):
         pass
 
     def act(self, hand):
-        _, to_call, limits = hand.legal_actions()
+        to_call, limits = hand.legal_actions()[1], raise_range(hand)
         if limits is None:
             return "call", 0, None
         price = hand.bets[hand.player_to_act] + to_call
@@ -81,18 +85,18 @@ class HonestBettor(SizeBettor):
         super().__init__(size)
         self.trained = trained
 
-    def start_hand(self, seat):
+    def start_hand(self, seat, stacks):
         self.seat = seat
 
     def act(self, hand):
-        fold, to_call, limits = hand.legal_actions()
+        fold, to_call, limits = hand.legal_actions()[0], hand.legal_actions()[1], raise_range(hand)
         street = ["preflop", "flop", "turn", "river"].index(hand.street)
         bucket = self.trained.game.bucket(hand.hole_cards(self.seat), hand.board)
         strength = self.trained.equity[street][bucket]
         strong = 0.65 if to_call == 0 else 0.72
         if limits is not None and strength >= strong:
             return super().act(hand)
-        if not fold or strength >= to_call / (hand.pot + to_call) + 0.08:
+        if not fold or strength >= to_call / (shown(hand)[2] + to_call) + 0.08:
             return "call", 0, None
         return "fold", 0, None
 
@@ -123,8 +127,8 @@ class Watched:
         self.bot = bot
         self.decisions = self.off_tree = 0
 
-    def start_hand(self, seat):
-        self.bot.start_hand(seat)
+    def start_hand(self, seat, stacks):
+        self.bot.start_hand(seat, stacks)
 
     def saw(self, hand, action, amount=0):
         self.bot.saw(hand, action, amount)
@@ -136,11 +140,11 @@ class Watched:
         return action, amount, reason
 
 
-def play_hand(players, deck):
+def play_hand(players, deck, stacks=(STACK, STACK)):
     """Chips each seat wins in one real hand. Seat 0 is the big blind, seat 1 the button."""
-    hand = holdem.Hand([STACK, STACK], deck)
+    hand = holdem.Hand(list(stacks), deck)
     for seat, player in enumerate(players):
-        player.start_hand(seat)
+        player.start_hand(seat, list(stacks))
     while not hand.is_over:
         seat = hand.player_to_act
         action, amount, _ = players[seat].act(hand)
@@ -150,17 +154,21 @@ def play_hand(players, deck):
         elif action == "call":
             hand.call()
         else:
-            hand.raise_to(amount)
+            hand.raise_to(engine_total(hand, amount))
     return hand.payoffs()
 
 
-def play_deals(bot, opponent, pairs, rng):
-    """(sum, sum of squares) of the chips `bot` wins per deal, each deal played from both seats."""
+def play_deals(bot, opponent, pairs, rng, stacks=(STACK, STACK)):
+    """(sum, sum of squares) of the chips `bot` wins per deal, each deal played from both seats.
+
+    `stacks` are the chips of `bot` and of `opponent`, whichever seat they sit in.
+    """
     total = squares = 0.0
+    mine, theirs = stacks
     for _ in range(pairs):
         deck = rng.sample(holdem.DECK, 9)
-        here = play_hand([bot, opponent], deck)[0]
-        there = play_hand([opponent, bot], deck)[1]
+        here = play_hand([bot, opponent], deck, (mine, theirs))[0]
+        there = play_hand([opponent, bot], deck, (theirs, mine))[1]
         won = (here + there) / 2
         total += won
         squares += won * won
@@ -170,9 +178,9 @@ def play_deals(bot, opponent, pairs, rng):
 TRAINED = None
 
 
-def load(buckets, strategy):
+def load(buckets, strategies):
     global TRAINED
-    TRAINED = Trained(buckets, strategy)
+    TRAINED = Trained(buckets, strategies)
 
 
 def work(task):
@@ -191,9 +199,9 @@ def main():
     parser.add_argument("--processes", type=int, default=4)
     parser.add_argument("--seed", type=int, default=1)
     parser.add_argument("--buckets", default=os.path.join(DATA, "buckets.bin"))
-    parser.add_argument("--strategy", default=os.path.join(DATA, "bot.bin"))
+    parser.add_argument("--strategies", default=os.path.join(DATA, "depths"))
     args = parser.parse_args()
-    for path in (args.buckets, args.strategy):
+    for path in (args.buckets, args.strategies):
         if not os.path.exists(path):
             parser.error(f"{path} is missing")
 
@@ -207,7 +215,7 @@ def main():
     print(f"{pairs * 2 * args.processes:,} hands against each of {len(OPPONENTS)} opponents "
           f"on {args.processes} processes\n")
     start = time.time()
-    files = (args.buckets, args.strategy)
+    files = (args.buckets, args.strategies)
     with multiprocessing.Pool(args.processes, initializer=load, initargs=files) as pool:
         parts = pool.map(work, tasks, chunksize=1)
     seconds = time.time() - start
@@ -239,7 +247,7 @@ def main():
         "processes": args.processes,
         "seed": args.seed,
         "seconds": round(seconds, 1),
-        "strategy": Trained(args.buckets, args.strategy).version,
+        "strategy": Trained(args.buckets, args.strategies).version,
         "opponents": results,
     }
     with open(LOG, "w") as file:

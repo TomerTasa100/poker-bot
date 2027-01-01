@@ -14,16 +14,12 @@ what it regrets. The same idea is tried on three games, each far bigger than the
 |---|---|---|
 | Kuhn Poker, 3 cards | 12 | A perfect opponent wins 0.0007 chips per hand |
 | Leduc Poker, 6 cards | 288 | A perfect opponent wins 0.0031 chips per hand |
-| No-limit Texas hold'em, 2 players | 3,729,532, after grouping similar hands | Beats every simple bot, but a player who knows its strategy can still win a lot ([step 5](#how-much-can-the-bot-be-beaten)) |
+| No-limit Texas hold'em, 2 players, any stack size | 3,729,532 at 100 big blinds, after grouping similar hands | Beats every simple bot. An attacker that knows its strategy wins nothing up to 15 big blinds, and a lot at 100 ([step 6](#how-much-can-each-stack-size-be-beaten)) |
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/img/pipeline-dark.svg">
-  <img alt="From the rules engine to a smaller game, self-play, a strategy, and then the table and the attacker" src="docs/img/pipeline-light.svg" width="760">
+  <img alt="From the rules engine to a smaller game, self-play, a strategy for each stack size, and then the table and the attacker" src="docs/img/pipeline-light.svg" width="760">
 </picture>
-
-> **In progress:** stacks that carry over from hand to hand. Until that work is finished, the
-> table also needs the strategies that `train_depths.py` trains. To try the page without any
-> training, run `play.py --stand-in`, which plays a simple random bot.
 
 The charts are drawn by `docs/figures.py` from the result files in `data/` and from the
 trained bot.
@@ -273,13 +269,14 @@ win from the bot. Step 5 takes on all three.
 ## Step 5: A table in the browser
 
 Play the bot heads-up in a browser, and see why it chose each move. It needs the buckets
-and the trained strategy of step 4.
+of step 4 and the strategies of step 6.
 
     .venv/bin/python play.py          # then open http://127.0.0.1:8777
 
-Every hand starts with 200 chips each and blinds of 1 and 2, and the button changes sides
-each hand. The page is plain HTML, CSS and JavaScript in `table/web/`, in Hebrew, laid out
-for a phone first. `table/api.md` is the contract between the page and the server.
+A match starts with 200 chips each and blinds of 1 and 2, the stacks carry over from hand
+to hand, and the match ends when one side holds all 400 chips (step 6). The button changes
+sides each hand. The page is plain HTML, CSS and JavaScript in `table/web/`, in Hebrew,
+laid out for a phone first. `table/api.md` is the contract between the page and the server.
 
 Every finished hand is saved in `data/hands.db`: both players' cards, the whole board,
 every action with the bot's thinking time, and the bot's reason for each of its decisions.
@@ -296,7 +293,7 @@ all-in.*
 
 To let friends play from their own phones, run `./share.sh` beside the running table. It
 prints a temporary link, made with `cloudflared`, that works until the script is stopped.
-The table keeps at most 200 matches at once.
+The table keeps at most 200 sessions at once.
 
 `--host 0.0.0.0` lets other devices on the same network join. `--no-explain` hides the
 bot's reasons and the cards it did not show, for a match that should be fair. `--stand-in`
@@ -440,14 +437,202 @@ How to read the number:
 
 ### Checked, and not yet
 
-`tests/` has 91 tests. They play 2,000 random hands through the server and replay each
+The tests play 2,000 random hands through the server and replay each
 from the saved record, and play 20,000 hands of random bet sizes against the table bot
 with no failure and no illegal action. One decision of the bot takes about 4 microseconds.
 
-Nobody has played it yet except in tests, and it runs on one computer only. Matches live
-in memory, so stopping the server ends the open match, though the saved hands stay. Off
+It runs on one computer only. Sessions live in memory, so stopping the server ends the
+open matches, though the saved hands stay. Off
 the tree the bot judges its hand against a random hand, which is crude against a player
 who bets big only with strong hands.
+
+## Step 6: Stacks of any size
+
+Until here every hand started with 200 chips each, the only stack the bot had learned. At
+a real table the stacks carry over from hand to hand, and a bot trained for 100 big blinds
+plays a stack of 10 big blinds badly (measured below). In this step the bot gets a
+strategy for every stack size, and the table plays whole matches.
+
+### Only the smaller stack matters
+
+With two players nobody can win or lose more than the smaller of the two stacks. With 350
+chips against 50, the hand is exactly the hand of 50 against 50: the other 300 chips can
+never be called. So a strategy for every pair of stacks is not needed. One for every size
+of the smaller stack is enough.
+
+The table follows the same rule (`table/stacks.py`). It never offers or shows a bet that
+the other side cannot match, and all-in is the smaller stack. A match starts with 200
+chips each, so the smaller stack is never more than 200.
+
+### A ladder of 16 stack sizes
+
+    .venv/bin/python train_depths.py       # 48 minutes on 14 threads
+
+It trains the bot of step 4, with the same method, at 16 stack sizes from 1 to 100 big
+blinds. Each size is at most 1.5 times the one before, so every real stack is close to
+one of them. In each hand the bot plays the strategy of the size nearest to the smaller
+stack, nearest by ratio: 50 chips are nearer to 60 than to 40. Loading all 16 takes less
+than a tenth of a second.
+
+A short stack is a much smaller game, since all the chips are in after fewer bets. Each
+size gets 15 minutes of training times the size of its table compared with the table for
+200 chips, and at least half a minute. The strategy for 200 chips is the one of step 4.
+
+| Stack | Big blinds | Decisions in the betting tree | Situations the bot tells apart | Minutes of training |
+|---|---|---|---|---|
+| 2 | 1 | 1 | 169 | 0.5 |
+| 3 | 1.5 | 16 | 3,076 | 0.5 |
+| 4 | 2 | 16 | 3,076 | 0.5 |
+| 6 | 3 | 80 | 15,752 | 0.5 |
+| 8 | 4 | 152 | 30,152 | 0.5 |
+| 12 | 6 | 556 | 110,828 | 0.5 |
+| 16 | 8 | 820 | 163,628 | 0.6 |
+| 20 | 10 | 1,132 | 225,904 | 0.8 |
+| 30 | 15 | 2,392 | 477,780 | 1.8 |
+| 40 | 20 | 3,408 | 680,980 | 2.6 |
+| 60 | 30 | 5,624 | 1,124,056 | 4.4 |
+| 80 | 40 | 7,416 | 1,482,456 | 5.8 |
+| 100 | 50 | 9,628 | 1,924,732 | 7.6 |
+| 120 | 60 | 11,932 | 2,385,532 | 9.5 |
+| 160 | 80 | 15,028 | 3,004,732 | 12.0 |
+| 200 | 100 | 18,652 | 3,729,532 | 30.0, in step 4 |
+
+### What it learned with a short stack
+
+Nobody told the bot how a short stack is played. From self-play alone it arrived at what
+tournament players know: with a few big blinds left, go all-in or fold.
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/short-stacks-dark.svg">
+  <img alt="How often the button opens all-in with each starting hand, with 4, 10 and 20 big blinds" src="docs/img/short-stacks-light.svg" width="760">
+</picture>
+
+With 4 big blinds the button opens all-in with 73% of its hands, folds 26% and almost
+never does anything else. With 10 big blinds it goes all-in with 27% and calls with 55%.
+With 20 it goes all-in with 1%, and with 30 or more never. `show_bot.py --stack 8` prints
+the chart for any of the 16 sizes.
+
+### How much can each stack size be beaten?
+
+The attacker of step 5 against each of the 16 strategies, with both players starting
+every hand at that stack:
+
+    .venv/bin/python measure_exploit.py --depths
+    .venv/bin/python measure_exploit.py --depths --after-flop
+
+Big blinds per 100 hands that the attacker wins, 200,000 hands against each. In the last
+column the attacker only checks or calls before the flop.
+
+| Stack | Big blinds | The attacker wins | Calling before the flop |
+|---|---|---|---|
+| 2 | 1 | +0.0 ±0.0 | +0.0 ±0.0 |
+| 3 | 1.5 | +0.0 ±0.1 | +0.0 ±0.1 |
+| 4 | 2 | -0.3 ±0.2 | -0.2 ±0.2 |
+| 6 | 3 | -2.0 ±0.4 | -3.0 ±0.4 |
+| 8 | 4 | -0.7 ±0.5 | -5.9 ±0.7 |
+| 12 | 6 | -3.1 ±0.8 | -9.6 ±1.2 |
+| 16 | 8 | -3.8 ±1.2 | -14.7 ±1.6 |
+| 20 | 10 | -3.6 ±1.3 | -14.5 ±1.9 |
+| 30 | 15 | -1.0 ±2.1 | -4.7 ±2.7 |
+| 40 | 20 | +5.6 ±2.6 | +6.7 ±3.3 |
+| 60 | 30 | +24.3 ±3.6 | +19.9 ±4.4 |
+| 80 | 40 | +41.7 ±4.6 | +41.9 ±5.2 |
+| 100 | 50 | +36.2 ±6.1 | +65.8 ±5.8 |
+| 120 | 60 | +49.0 ±6.5 | +82.7 ±6.2 |
+| 160 | 80 | +75.9 ±7.8 | +109.9 ±7.0 |
+| 200 | 100 | +95.5 ±9.0 | +133.0 ±7.9 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/depth-attacker-dark.svg">
+  <img alt="What the attacker wins from the strategy of each stack size" src="docs/img/depth-attacker-light.svg" width="760">
+</picture>
+
+How to read it:
+
+- Up to 15 big blinds the attacker wins nothing, in either form, and at some sizes it loses.
+  That does not prove the bot cannot be beaten there: the attacker plans the rest of the
+  hand crudely, and what it wins is only a lower bound. It does say that a player who
+  knows the whole strategy finds no plain weak spot.
+- From 20 big blinds it wins, and as a rule more as the stack gets deeper: the weakness
+  that step 5 found belongs to the deep game.
+- A likely reason, which was not tested: with a short stack most of the chips go in before
+  the flop, where the bot tells all 169 kinds of starting hand apart and loses nothing by
+  grouping. The deeper the stack, the more of the hand is played after the flop, where
+  hands are in 200 groups and the menu of bets is short.
+- The last row is the bot of step 5 again, and the numbers are the same as there.
+
+### What the ladder is worth, and what it costs
+
+    .venv/bin/python measure_ladder.py     # 37 minutes, nearly all of it training
+
+Two measurements in real hands at the table's rules. Each row is 1,999,984 hands, and
+every deal is played twice with the seats swapped. The numbers are big blinds per 100 hands
+that the bot with all 16 strategies wins.
+
+**Against the bot of step 5.** Before this step the bot would have played its one strategy,
+trained for 200 chips, with any stack. Here the bot with the 16 strategies plays that bot,
+both holding the same shorter stack.
+
+| Stack | Big blinds | The bot with 16 strategies wins |
+|---|---|---|
+| 4 | 2 | +40.8 ±0.2 |
+| 8 | 4 | +60.1 ±0.2 |
+| 12 | 6 | +53.4 ±0.3 |
+| 20 | 10 | +39.4 ±0.4 |
+| 40 | 20 | +24.2 ±0.6 |
+| 60 | 30 | +16.0 ±0.7 |
+| 100 | 50 | +6.4 ±0.9 |
+| 160 | 80 | +0.6 ±1.1 |
+
+<picture>
+  <source media="(prefers-color-scheme: dark)" srcset="docs/img/ladder-dark.svg">
+  <img alt="What the bot with a strategy for every stack size wins from the bot with one strategy" src="docs/img/ladder-light.svg" width="760">
+</picture>
+
+With 4 big blinds the bot with the 16 strategies wins 60.1 big blinds per 100 hands from the
+bot of step 5. For comparison, folding every hand loses 75. The closer the stack is to the
+200 chips that bot was trained for, the smaller the gap: 6.4 at 50 big blinds, and at 80
+big blinds no difference that this many hands can show.
+
+**Between two sizes.** With a stack that is not one of the 16, the bot plays the nearest
+size. To see what that costs, a strategy was trained for exactly that stack, with the same
+rule for the training time, and the bot with the 16 strategies played it. A minus is the
+price of having 16 sizes and not one for every stack.
+
+| Stack | Big blinds | Nearest of the 16 | The bot with 16 strategies wins |
+|---|---|---|---|
+| 5 | 2.5 | 6 | -0.4 ±0.1 |
+| 10 | 5 | 12 | -0.2 ±0.1 |
+| 25 | 12.5 | 30 | -0.4 ±0.4 |
+| 50 | 25 | 60 | -0.2 ±0.6 |
+| 70 | 35 | 80 | 0.0 ±0.8 |
+| 140 | 70 | 160 | -0.5 ±1.1 |
+| 180 | 90 | 200 | +0.4 ±1.2 |
+
+In every row the difference is half a big blind per 100 hands at most. At 5 and 10 chips it
+is real but tiny, and in the other rows it is no bigger than the range of the measurement.
+So 16 sizes are enough, at least against this opponent: the match is against one strategy,
+not against a player who looks for the weak spot of playing the nearest size.
+
+### The table plays matches
+
+A match starts with 200 chips each and ends when one side holds all 400. The page shows
+the two stacks, who leads, the matches each side has won, and the rate in big blinds per
+100 hands over all the hands of the session. "New match" deals 200 each again. In the
+history every hand belongs to a match, and a hand's detail shows the stacks it started
+with and the stack size whose strategy the bot played.
+
+### Checked, and still open
+
+`tests/` has 102 tests. The new ones check that the bot picks the strategy nearest to the
+smaller stack, that a hand with unequal stacks stays on the tree of the smaller one, and
+that 20,000 hands with any stacks against random bets play every one of the 16 strategies
+with no failure and no illegal action. Twelve whole matches of random actions through the
+real server kept 400 chips on the table after every hand and used every strategy.
+
+The bot still plays one opponent only: with three players or more the smaller stack no
+longer settles the hand. It plays the same way against everyone. The weak spot against
+bets bigger than the pot is still there. Nobody has played this version yet.
 
 ## Files
 
@@ -461,12 +646,16 @@ who bets big only with strong hands.
   `play.rs` runs matches, `leduc.rs` is the small game that tests the trainer
 - `show_hand.py`, `compare_pokerkit.py`: watch the engine play, and check it
 - `build_buckets.py`, `train_holdem.py`, `show_bot.py`: build, train and look at the bot
+- `train_depths.py`: train a strategy for every stack depth of step 6
 - `play.py`: run the table in the browser. `share.sh`: open it to friends by a link
-- `table/`: `server.py` and `match.py` play a match over HTTP, with the contract in
+- `table/`: `server.py` and `session.py` play matches over HTTP, with the contract in
   `api.md`. `store.py` saves the hands. `bot.py` and `translate.py` put the trained bot at
-  a real table. `stand_in.py` is a simple bot for trying the page. `web/` is the page
+  a real table, and `stacks.py` is what the table shows when the stacks are unequal.
+  `stand_in.py` is a simple bot for trying the page. `web/` is the page
 - `docs/figures.py`: draws the charts of this file into `docs/img/`
 - `engine/src/lbr.rs`: the attacker
 - `measure_translation.py`, `measure_exploit.py`: the two measurements of step 5
+- `measure_ladder.py`: the measurement of step 6
 - `data/`: the buckets, the trained strategies and the saved hands (not in git), and the
-  results: `training.json`, `translation.json`, `exploit.json`, `exploit-after-flop.json`
+  results: `training.json`, `translation.json`, `exploit.json`, `exploit-after-flop.json`.
+  `data/depths/` holds the same for the strategies of step 6, and `ladder.json`

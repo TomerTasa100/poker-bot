@@ -10,8 +10,8 @@
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Rubik:wght@400;500;700;800&display=swap">
 <!-- The ?v= makes a browser that kept the files of an older page fetch these again. -->
-<link rel="stylesheet" href="style.css?v=3">
-<script type="module" src="js/app.js?v=3"></script>
+<link rel="stylesheet" href="style.css?v=4">
+<script type="module" src="js/app.js?v=4"></script>
 </head>
 <body>
 <header class="top">
@@ -36,18 +36,19 @@
       <div class="score">
         <div class="sc you">
           <span class="who" id="sYouName">את/ה</span>
-          <b id="mWon"><bdi class="n" dir="ltr">0</bdi></b>
+          <b id="mYou"><bdi class="n" dir="ltr">200</bdi></b>
         </div>
         <div class="mid">
           <strong id="mLead">המשחק מתחיל</strong>
-          <span id="mHands">עוד לא הסתיימה יד</span>
+          <span id="mHands">משחק <bdi class="n" dir="ltr">1</bdi>, יד ראשונה</span>
         </div>
         <div class="sc bot">
           <span class="who">הבוט</span>
-          <b id="mBot"><bdi class="n" dir="ltr">0</bdi></b>
+          <b id="mBot"><bdi class="n" dir="ltr">200</bdi></b>
         </div>
+        <div class="share" id="mShare" role="img" aria-label="חלוקת הצ'יפים בין שני הצדדים"><i class="you"></i><i class="bot"></i></div>
       </div>
-      <p class="rule">כל יד מתחילה ב-<bdi class="n" dir="ltr">200</bdi> צ'יפים לכל צד, והתוצאות מצטברות כאן. <span class="nw">הקצב שלך: <b id="mPer"><bdi class="n" dir="ltr">0.0</bdi></b> ביג בליינד ל-<bdi class="n" dir="ltr">100</bdi> ידיים.</span></p>
+      <p class="rule"><span id="mRule">הערימות ממשיכות מיד ליד, והמשחק נגמר כשכל <bdi class="n" dir="ltr">400</bdi> הצ'יפים אצל צד אחד.</span> <span class="nw">הקצב שלך: <b id="mPer"><bdi class="n" dir="ltr">0.0</bdi></b> ביג בליינד ל-<bdi class="n" dir="ltr">100</bdi> ידיים.</span></p>
     </section>
 
     <section class="felt" id="felt" aria-label="השולחן">

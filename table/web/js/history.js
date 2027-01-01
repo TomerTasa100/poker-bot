@@ -9,11 +9,16 @@ export function handListHTML(hands) {
   if (!hands.length) {
     return `<p class="empty">עוד לא נגמרה אף יד. כל יד שנגמרת מופיעה כאן, והחדשה ביותר למעלה.</p>`;
   }
+  // With more than one match in the list, a line names the match above its hands.
+  const several = new Set(hands.map((h) => h.match)).size > 1;
+  let match = null;
   const rows = hands.map((h) => {
+    const head = several && h.match !== match ? `<li class="hsep">משחק ${num(h.match)}</li>` : "";
+    match = h.match;
     const won = Number(h.won) || 0;
     const board = Array.isArray(h.board) && h.board.length ? cards(h.board, "xs") : `<span class="dim">בלי לוח</span>`;
     const how = h.showdown ? "חשיפה" : "קיפול";
-    return `<li><button type="button" class="hrow" data-hand="${esc(h.hand)}">`
+    return `${head}<li><button type="button" class="hrow" data-hand="${esc(h.hand)}">`
       + `<span class="hn">יד ${num(h.hand)}</span>`
       + `<span class="hy">${cards(h.you || [], "xs")}</span>`
       + `<span class="hb">${board}</span>`
@@ -250,8 +255,18 @@ export function handDetailHTML(record, explain) {
       <ul class="lines">${s.lines.join("")}</ul></section>`)
     .join("");
 
+  const held = record.stacks || {};
+  const stacks = Number.isFinite(Number(held.you)) && Number.isFinite(Number(held.bot))
+    ? ` בתחילת היד היו אצלך ${num(held.you)} צ'יפים ואצל הבוט ${num(held.bot)}.` : "";
+  // Every reason of a hand names the same trained stack, the one nearest to the smaller stack.
+  const trained = (reasons || []).find((r) => r && Number.isFinite(Number(r.depth)));
+  const depth = showWhy && trained
+    ? `<p class="dim">ביד הזאת הבוט שיחק לפי האסטרטגיה שלמד לערימה של ${num(trained.depth)} צ'יפים,
+      הקרובה ביותר לערימה הקטנה מבין השתיים. ביד של שני שחקנים רק הערימה הקטנה קובעת, כי יותר ממנה אי אפשר להפסיד.</p>` : "";
+
   return `
-    <p class="dim">הכפתור היה ${record.button === "bot" ? "אצל הבוט" : "אצלך"}.${time}</p>
+    <p class="dim">הכפתור היה ${record.button === "bot" ? "אצל הבוט" : "אצלך"}.${stacks}${time}</p>
+    ${depth}
     <div class="hsum">
       <div><span class="dim">הקלפים שלך</span>${cards(record.you || [], "sm")}</div>
       <div><span class="dim">הקלפים של הבוט</span>${botCards}</div>

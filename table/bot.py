@@ -161,15 +161,16 @@ class Trained:
     """What every table shares: the hand groups and the trained strategies, loaded once.
 
     `strategies` is the folder of `train_depths.py`, with one file `bot-NNN.bin` for each
-    stack size NNN that was trained.
+    stack size NNN that was trained. `only` keeps just those stack sizes, for measuring
+    what the others add.
     """
 
-    def __init__(self, buckets="data/buckets.bin", strategies="data/depths"):
+    def __init__(self, buckets="data/buckets.bin", strategies="data/depths", only=None):
         folder = full_path(strategies)
         files = {}
         for name in os.listdir(folder) if os.path.isdir(folder) else []:
             named = re.fullmatch(r"bot-(\d+)\.bin", name)
-            if named:
+            if named and (only is None or int(named[1]) in only):
                 files[int(named[1])] = os.path.join(folder, name)
         if not files:
             raise FileNotFoundError(f"there is no trained strategy in {folder}: run train_depths.py")

@@ -3,8 +3,8 @@
     .venv/bin/python docs/figures.py
 
 The numbers come from the result files in data/, from a short Kuhn training that runs
-here, and from the trained bot itself (data/buckets.bin and data/bot.bin). Without those
-two files the charts that show the bot's play are left as they are.
+here, and from the trained bot itself (data/buckets.bin, data/bot.bin and the strategies in data/depths).
+Without those files the charts that show the bot's play are left as they are.
 """
 
 import json
@@ -393,6 +393,98 @@ def attacker(theme, early, late):
     return c.svg()
 
 
+def depth_attacker(theme, early, late):
+    """What the attacker wins from the strategy of each stack depth."""
+    c = Chart(theme, 430, "Up to 15 big blinds the attacker wins nothing",
+              "Big blinds per 100 hands that the attacker wins, with both players at that stack. Lower is better",
+              "Line chart of what the local best response attacker wins from the strategy of each stack depth")
+    left, right, top, base = 62, 560, 84, 340
+    rows = {name: [(d["big_blinds"], *d["exploit"]) for d in results["depths"]]
+            for name, results in (("early", early), ("late", late))}
+    high = max(150, math.ceil(max(b + r for points in rows.values() for _, b, r in points) / 50) * 50)
+    low = min(0, math.floor(min(b - r for points in rows.values() for _, b, r in points) / 50) * 50)
+    x, y = log_scale(1, 100, left, right), scale(low, high, base, top)
+    for v in range(low, high + 1, 50):
+        c.line([(left, y(v)), (right, y(v))], "axis" if v == 0 else "grid", 1)
+        c.text(left - 10, y(v) + 5, v, "soft", 13, "end")
+    for v in (1, 2, 4, 10, 20, 50, 100):
+        c.text(x(v), base + 21, f"{v:g}", "soft", 13, "middle")
+    c.text((left + right) / 2, base + 46, "Stack of each player in big blinds (logarithmic)", "soft", 13, "middle")
+    c.line([(left, y(75)), (right, y(75))], "soft", 1.5, "6 4")
+    c.text(left + 8, y(75) - 7, "Folding every hand: 75", "soft", 13)
+    ends = sorted((y(points[-1][1]), name) for name, points in rows.items())
+    places = {}
+    for spot, name in ends:  # keep the two labels apart where the lines end together
+        places[name] = max([spot] + [p + 38 for p in places.values()])
+    for colour, key, name in ((1, "late", "Calls before the flop"), (0, "early", "Attacks from the start")):
+        points = [(x(a), b, r) for a, b, r in rows[key]]
+        c.area([(a, y(b + r)) for a, b, r in points] + [(a, y(b - r)) for a, b, r in reversed(points)], colour, 0.14)
+        c.line([(a, y(b)) for a, b, _ in points], colour)
+        for a, b, _ in points:
+            c.dot(a, y(b), colour)
+        c.text(right + 14, places[key] - 2, name, size=13, weight=600)
+        c.text(right + 14, places[key] + 15, points[-1][1], "soft", 13)
+    c.text(left, 418, "The bands hold the true number 19 times out of 20.", "soft", 13)
+    return c.svg()
+
+
+def ladder(theme, results):
+    """The bot with a strategy for every depth against the bot that only knows 100 big blinds."""
+    rows = results["against_one"]
+    c = Chart(theme, 100 + 30 * len(rows) + 30, "What a strategy for every stack is worth",
+              "Big blinds per 100 hands that it wins from the bot that only knows 100 big blinds, both at that stack",
+              "Bar chart of what the bot with a strategy for every stack depth wins from the bot with one strategy")
+    left, right, top = 150, 660, 84
+    values = [row["bb_per_100"] for row in rows]
+    step = 20 if max(values) - min(0, min(values)) <= 100 else 50 if max(values) - min(0, min(values)) <= 300 else 100
+    high = max(step, math.ceil(max(values) / step) * step)
+    low = min(0, math.floor(min(values) / step) * step)
+    x = scale(low, high, left, right)
+    base = top + 30 * len(rows)
+    for v in range(low, high + 1, step):
+        c.line([(x(v), top), (x(v), base)], "axis" if v == 0 else "grid", 1)
+        c.text(x(v), base + 20, v, "soft", 13, "middle")
+    for i, row in enumerate(rows):
+        value, y = row["bb_per_100"], top + 6 + i * 30
+        c.text(left - 16, y + 14, f"{row['big_blinds']:g} big blinds", size=13, anchor="end")
+        c.bar(x(0), y, x(value) - x(0), 18, 0 if value > 0 else 1)
+        c.text(max(x(value), x(0)) + 8, y + 14, f"{value:+.1f}", "soft", 13)
+    return c.svg()
+
+
+def short_stacks(theme, holdem, training):
+    """How often the button opens all-in with each starting hand, at three short stacks."""
+    c = Chart(theme, 382, "With a short stack it learned to go all-in or fold",
+              "How often the button opens all-in with each starting hand. Darker is more often",
+              "Three grids of the 169 starting hands, showing how often the bot opens all-in at three stack depths")
+    if theme == "dark":
+        c.parts[1] = c.parts[1].replace("Darker", "Brighter")
+    shared = holdem.Game(os.path.join(DATA, "buckets.bin"))
+    share, files = shared.share(0), {d["stack"]: d["file"] for d in training["depths"]}
+    cell, heat = 16.4, c.t["heat"]
+    for i, stack in enumerate((8, 20, 40)):
+        game = shared.with_stack(stack)
+        moves = game.decision([])["moves"]
+        strategy = game.strategy(os.path.join(DATA, "depths", files[stack]), [])
+        numbers = [n for n, (action, amount) in enumerate(moves) if action == "raise" and amount == stack]
+        left, top = 42 + i * 242, 108
+        overall = sum(share[b] * strategy[b][n] for b in range(169) for n in numbers)
+        c.text(left, 90, f"{stack // 2} big blinds: {overall:.0%}", weight=600)
+        for row in range(13):
+            c.text(left - 8, top + row * cell + 12, RANKS[row], "soft", 11, "middle")
+            c.text(left + row * cell + 8, top + 13 * cell + 13, RANKS[row], "soft", 11, "middle")
+            for column in range(13):
+                chance = sum(strategy[(12 - row) * 13 + (12 - column)][n] for n in numbers)
+                c.rect(left + column * cell, top + row * cell, cell - 1.5, cell - 1.5,
+                       heat[min(7, int(chance * 7 + 0.5))], 2)
+    c.text(24, 366, "Pairs on the diagonal, suited hands above it, unsuited hands below it", "soft", 13)
+    for j, step in enumerate(heat):
+        c.rect(590 + j * 14, 355, 13, 13, step, 2)
+    c.text(583, 366, "0%", "soft", 12, "end")
+    c.text(706, 366, "100%", "soft", 12)
+    return c.svg()
+
+
 def boxes(c, places, width, height):
     """Rounded boxes with a bold first line: [(left, top, [lines])]."""
     for left, top, lines in places:
@@ -416,12 +508,12 @@ def arrow(c, points):
 
 def pipeline(theme):
     """From the rules to a bot at the table."""
-    c = Chart(theme, 262, "From the rules to a bot you can play", "The path of the hold'em bot, steps 3 to 5",
-              "Diagram: the rules engine, a smaller game, self-play, a strategy, and then the table and the attacker")
+    c = Chart(theme, 262, "From the rules to a bot you can play", "The path of the hold'em bot, steps 3 to 6",
+              "Diagram: the rules engine, a smaller game, self-play, a strategy for each stack size, and then the table and the attacker")
     places = [(24, 124, ["Rules", "the engine,", "in Rust"]),
               (174, 124, ["Smaller game", "similar hands", "share a group"]),
               (324, 124, ["Self-play", "1.2 billion deals", "in 30 minutes"]),
-              (474, 124, ["Strategy", "a chance for", "each action"]),
+              (474, 124, ["16 strategies", "one for each", "stack size"]),
               (624, 84, ["Table", "play the bot", "in a browser"]),
               (624, 166, ["Attacker", "looks for", "weak spots"])]
     boxes(c, places, 120, 72)
@@ -469,6 +561,19 @@ def main():
         figures["river"] = lambda theme: river(theme, game)
     except (ImportError, OSError, ValueError) as error:
         print(f"Skipping the charts of the trained bot: {error}")
+    depths = os.path.join(DATA, "depths")
+    if all(os.path.exists(os.path.join(depths, name)) for name in ("exploit.json", "exploit-after-flop.json")):
+        figures["depth-attacker"] = lambda theme: depth_attacker(
+            theme, load("depths/exploit.json"), load("depths/exploit-after-flop.json"))
+    if os.path.exists(os.path.join(depths, "ladder.json")):
+        figures["ladder"] = lambda theme: ladder(theme, load("depths/ladder.json"))
+    try:
+        import holdem
+        stacks = load("depths/training.json")
+        short_stacks("light", holdem, stacks)
+        figures["short-stacks"] = lambda theme: short_stacks(theme, holdem, stacks)
+    except (ImportError, OSError, ValueError, KeyError) as error:
+        print(f"Skipping the chart of the short stacks: {error}")
     for name, draw in figures.items():
         for theme in THEMES:
             with open(os.path.join(OUT, f"{name}-{theme}.svg"), "w") as file:

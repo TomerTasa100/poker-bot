@@ -20,7 +20,7 @@ SCHEMA = """
 CREATE TABLE IF NOT EXISTS hands (
     id INTEGER PRIMARY KEY,
     name TEXT NOT NULL,         -- the person's name
-    session TEXT NOT NULL,      -- one match against the bot
+    session TEXT NOT NULL,      -- one person at the table, through all their matches
     hand INTEGER NOT NULL,      -- the number of the hand in its session, from 1
     played_at TEXT NOT NULL,    -- when the hand ended, UTC, as 2026-12-31T22:10:05Z
     won INTEGER NOT NULL,       -- chips the person won, negative for a loss

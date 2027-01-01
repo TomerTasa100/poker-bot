@@ -2,6 +2,7 @@
 
     .venv/bin/python show_bot.py                 the button's first decision
     .venv/bin/python show_bot.py --after 2       the big blind, after action 2 (a raise to 4)
+    .venv/bin/python show_bot.py --stack 20      the strategy for stacks of 20 chips
     .venv/bin/python show_bot.py --bot data/bot-001.bin
 
 Each cell is one kind of starting hand: pairs on the diagonal, suited hands above it,
@@ -31,11 +32,13 @@ def bucket(row, column):
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    parser.add_argument("--bot", default=os.path.join(DATA, "bot.bin"))
+    parser.add_argument("--stack", type=int, default=200, help="chips each player starts the hand with")
+    parser.add_argument("--bot", help="a strategy file trained for that stack (default: the one in data/depths)")
     parser.add_argument("--after", type=int, nargs="*", default=[], help="action numbers already played")
     args = parser.parse_args()
+    args.bot = args.bot or os.path.join(DATA, "depths", f"bot-{args.stack:03}.bin")
 
-    game = holdem.Game(os.path.join(DATA, "buckets.bin"))
+    game = holdem.Game(os.path.join(DATA, "buckets.bin"), args.stack)
     decision = game.decision(args.after)
     strategy = game.strategy(args.bot, args.after)
     seat = "button" if decision["player"] == 1 else "big blind"

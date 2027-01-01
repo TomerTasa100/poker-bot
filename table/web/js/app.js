@@ -8,7 +8,6 @@ import { handDetailHTML, handListHTML } from "./history.js";
 
 const $ = (id) => document.getElementById(id);
 const STORE = "pokerTable.v1";
-const START_STACK = 200; // the contract: both start every hand with 200 chips
 const BLINDS = { small: 1, big: 2 };
 const SLOW = 600;
 const FAST = 150;
@@ -245,7 +244,7 @@ async function show(state) {
   app.phase = "idle";
   renderTable(app.view);
   renderBar();
-  renderMatch(state.match);
+  renderMatch(state);
   if (state.over) refreshHands();
 }
 
@@ -273,12 +272,12 @@ function seatFromState(side, info, who, before) {
   };
 }
 
-/** Once a hand is over, show the stacks after the pot was paid: every hand starts at 200. */
+/** Once a hand is over, show the stacks after the pot was paid. */
 function settle(you, bot, result) {
-  const won = Number(result.won);
-  if (!Number.isFinite(won)) return;
-  you.stack = START_STACK + won;
-  bot.stack = START_STACK - won;
+  const stacks = result.stacks;
+  if (!stacks || !Number.isFinite(Number(stacks.you)) || !Number.isFinite(Number(stacks.bot))) return;
+  you.stack = Number(stacks.you);
+  bot.stack = Number(stacks.bot);
   you.bet = 0;
   bot.bet = 0;
 }
@@ -324,19 +323,24 @@ function applyEvent(view, ev, state) {
       if (!ev.small || !ev.big) return null;
       const small = Number(ev.small.amount) || 0;
       const big = Number(ev.big.amount) || 0;
+      const held = ev.stacks || {};
       app.info = { hand: state.hand, folded: null, showdown: null };
       const seat = (who) => {
         const isSmall = who === ev.small.who;
         const blind = isSmall ? small : big;
+        const stack = (Number(held[who]) || 0) - blind;
         return {
-          cards: who === "you" ? state.you.cards : null, stack: START_STACK - blind, bet: blind,
-          folded: false, hand: null, last: { kind: isSmall ? "small" : "big", allIn: false },
+          cards: who === "you" ? state.you.cards : null, stack, bet: blind,
+          folded: false, hand: null, last: { kind: isSmall ? "small" : "big", allIn: stack === 0 },
         };
       };
+      // The first hand of a later match: the chips were just handed out again.
+      const match = state.match || {};
+      const opens = Number(match.number) > 1 && (Number(match.hands) || 0) === (state.over ? 1 : 0);
       return {
         hand: state.hand, button: ev.small.who, street: "preflop", board: [], pot: small + big,
         you: seat("you"), bot: seat("bot"), over: false, result: null, toAct: null,
-        status: `יד ${num(state.hand)}. ${ev.small.who === "you"
+        status: `${opens ? `משחק ${num(match.number)} מתחיל, ולכל צד שוב ${num(held.you)} צ'יפים. ` : ""}יד ${num(state.hand)}. ${ev.small.who === "you"
           ? "הכפתור אצלך, ולכן הדיבור הראשון אצלך."
           : "הכפתור אצל הבוט, ולכן הוא מדבר ראשון."}`,
       };
@@ -406,9 +410,10 @@ let drawn = { hand: null };
 /** Who opens the betting on this street: the button before the flop, the other player after it. */
 function firstToSpeak(v) {
   if (v.over || v.you.folded || v.bot.folded) return null;
-  if (v.you.stack === 0 || v.bot.stack === 0) return null; // someone is all-in, so nobody has a move left
   if (v.button !== "you" && v.button !== "bot") return null;
-  if (v.street === "preflop") return v.button;
+  // Before the flop the button still has to answer a big blind that took the other side's last chips.
+  if (v.street === "preflop") return v[v.button].stack === 0 ? null : v.button;
+  if (v.you.stack === 0 || v.bot.stack === 0) return null; // someone is all-in, so nobody has a move left
   return v.button === "you" ? "bot" : "you";
 }
 
@@ -542,32 +547,56 @@ function renderNames() {
   $("youAvatar").textContent = app.name ? [...app.name.trim()][0].toUpperCase() : "";
 }
 
-/** The score that is on the scoreboard, to bump a number only when it changes. */
+/** The chips that are on the scoreboard, to bump a number only when it changes. */
 let scoreShown = null;
 
-/** The scoreboard: what each side won over the whole match, and who is ahead. */
-function renderMatch(match) {
-  if (!match || typeof match !== "object") return;
+function handsWords(hands) {
+  return hands === 1 ? "יד אחת" : `${num(hands)} ידיים`;
+}
+
+/** The scoreboard: the chips each side holds in this match, who is ahead, and the matches that ended. */
+function renderMatch(state) {
+  const match = state && state.match;
+  if (!match || typeof match !== "object" || !match.stacks) return;
+  const you = Number(match.stacks.you) || 0;
+  const bot = Number(match.stacks.bot) || 0;
   const hands = Number(match.hands) || 0;
-  const won = Number(match.won) || 0;
-  $("mWon").innerHTML = signed(won);
-  $("mBot").innerHTML = signed(-won);
-  $("mPer").innerHTML = signed(match.per_100, 1);
-  $("mLead").textContent = !hands ? "המשחק מתחיל"
-    : won > 0 ? "היתרון אצלך" : won < 0 ? "היתרון אצל הבוט" : "תיקו";
-  $("mHands").innerHTML = !hands ? "עוד לא הסתיימה יד"
-    : hands === 1 ? "אחרי יד אחת" : `אחרי ${num(hands)} ידיים`;
-  $("match").classList.toggle("ahead", won > 0);
-  $("match").classList.toggle("behind", won < 0);
-  if (scoreShown !== null && hands > 0 && scoreShown !== won) {
-    for (const id of ["mWon", "mBot"]) {
+  const number = Number(match.number) || 1;
+  $("mYou").innerHTML = num(you);
+  $("mBot").innerHTML = num(bot);
+  if (match.winner) {
+    $("mLead").textContent = match.winner === "you" ? "ניצחת במשחק" : "הבוט ניצח במשחק";
+    $("mHands").innerHTML = `משחק ${num(number)} נגמר אחרי ${handsWords(hands)}`;
+  } else {
+    $("mLead").textContent = !hands ? (number > 1 ? "משחק חדש מתחיל" : "המשחק מתחיל")
+      : you > bot ? "היתרון אצלך" : you < bot ? "היתרון אצל הבוט" : "שוויון";
+    $("mHands").innerHTML = `משחק ${num(number)}, ${!hands ? "יד ראשונה" : `אחרי ${handsWords(hands)}`}`;
+  }
+  $("match").classList.toggle("ahead", you > bot);
+  $("match").classList.toggle("behind", you < bot);
+  const share = $("mShare");
+  share.querySelector(".you").style.flexGrow = String(you);
+  share.querySelector(".bot").style.flexGrow = String(bot);
+  share.setAttribute("aria-label", `אצלך ${you} צ'יפים ואצל הבוט ${bot}, מתוך ${you + bot}`);
+
+  const wins = match.wins || {};
+  const yours = Number(wins.you) || 0;
+  const bots = Number(wins.bot) || 0;
+  // Once a match has ended the person knows the rule, and its place goes to the matches won.
+  $("mRule").innerHTML = yours + bots === 0
+    ? `הערימות ממשיכות מיד ליד, והמשחק נגמר כשכל ${num(you + bot)} הצ'יפים אצל צד אחד.`
+    : `משחקים שנגמרו: ${num(yours)} לך, ${num(bots)} לבוט.`;
+  if (state.total) $("mPer").innerHTML = signed(state.total.per_100, 1);
+
+  if (scoreShown !== null && scoreShown !== you) {
+    for (const id of ["mYou", "mBot"]) {
       const el = $(id);
       el.classList.remove("bump");
       void el.offsetWidth; // start the animation again
       el.classList.add("bump");
     }
   }
-  scoreShown = won;
+  scoreShown = you;
 }
 
 /* ---------- the action bar ---------- */
@@ -670,12 +699,18 @@ function renderBar() {
       detail = `<p>${info.folded === "bot" ? "הבוט קיפל, והקופה שלך." : "קיפלת, והקופה של הבוט."}</p>`;
     }
     const won = Number(s.result && s.result.won) || 0;
+    const ended = s.match && s.match.winner;
+    const endLine = !ended ? ""
+      : `<p class="ended ${ended === "you" ? "up" : "down"}">${ended === "you"
+        ? "כל הצ'יפים אצלך, והמשחק הזה שלך."
+        : "כל הצ'יפים אצל הבוט, והמשחק הזה שלו."}</p>`;
     bar.dataset.mode = "over";
     bar.innerHTML = `<div class="over">
       <p class="res ${won > 0 ? "up" : won < 0 ? "down" : ""}">${resultSentence(s.result)}</p>
       ${detail}
+      ${endLine}
       <div class="row">
-        <button type="button" class="primary big" id="nextBtn">יד הבאה</button>
+        <button type="button" class="primary big" id="nextBtn">${ended ? "משחק חדש" : "יד הבאה"}</button>
         ${s.explain ? `<button type="button" id="whyBtn">למה הבוט שיחק ככה?</button>` : ""}
       </div>
       <p class="dim small">אפשר גם ללחוץ <kbd>Enter</kbd>.</p>

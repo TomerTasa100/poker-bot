@@ -7,6 +7,7 @@ opponent's bets as sizes on its menu, and answers with real actions.
 import hashlib
 import itertools
 import json
+import math
 import os
 import random
 import sys
@@ -22,12 +23,14 @@ except ImportError:
     holdem = None
 
 BUCKETS = ROOT / "data" / "buckets.bin"
-BOT = ROOT / "data" / "bot.bin"
-READY = holdem is not None and BUCKETS.exists() and BOT.exists()
+DEPTHS = ROOT / "data" / "depths"
+READY = holdem is not None and BUCKETS.exists() and (DEPTHS / "bot-200.bin").exists()
 if READY:
     from measure_translation import play_deals
     from table.bot import MARGIN, Trained
+    from table.stacks import engine_total, raise_range, shown
     from table.translate import chance_of_smaller
+    from train_depths import DEPTHS as TRAINED_STACKS
 
 
 class Draws(random.Random):
@@ -47,12 +50,12 @@ def play(hand, action, amount=0):
     elif action == "call":
         hand.call()
     else:
-        hand.raise_to(amount)
+        hand.raise_to(engine_total(hand, amount))
 
 
 def random_action(hand, rng):
     """Any legal action, with amounts of every kind: smallest, all-in, odd, any size."""
-    fold, to_call, limits = hand.legal_actions()
+    fold, to_call, limits = hand.legal_actions()[0], hand.legal_actions()[1], raise_range(hand)
     roll = rng.random()
     if fold and roll < 0.1:
         return "fold", 0
@@ -80,22 +83,23 @@ def deck(cards):
     return cards + [card for card in holdem.DECK if card not in cards]
 
 
-@unittest.skipUnless(READY, "data/buckets.bin or data/bot.bin is missing")
+@unittest.skipUnless(READY, "data/buckets.bin or the strategies of data/depths are missing")
 class TableBot(unittest.TestCase):
     @classmethod
     def setUpClass(cls):
-        cls.trained = Trained(str(BUCKETS), str(BOT))
+        cls.trained = Trained(str(BUCKETS), str(DEPTHS))
+        cls.full = cls.trained.depths[200]  # most tests play with 200 chips each
 
     def new(self, seat, cards, *draws):
         """A bot in `seat` and a new real hand dealt from `cards`."""
         bot = self.trained.new_bot(1)
         if draws:
             bot.rng = Draws(*draws)
-        bot.start_hand(seat)
+        bot.start_hand(seat, [200, 200])
         return bot, holdem.Hand([200, 200], deck(cards))
 
     def spot(self, bot):
-        return self.trained.spot(bot.path)
+        return bot.depth.spot(bot.path)
 
     def opponent(self, bot, hand, action, amount=0):
         bot.saw(hand, action, amount)
@@ -111,10 +115,11 @@ class TableBot(unittest.TestCase):
 
     def check_reason(self, reason, hand, action, amount):
         """The `Reason` is well formed, its options are legal, and it names the action played."""
-        fold, to_call, limits = hand.legal_actions()
+        fold, to_call, limits = hand.legal_actions()[0], hand.legal_actions()[1], raise_range(hand)
+        seat = hand.player_to_act
         json.dumps(reason)
         self.assertEqual(reason["street"], hand.street)
-        self.assertEqual((reason["pot"], reason["to_call"]), (hand.pot, to_call))
+        self.assertEqual((reason["pot"], reason["to_call"]), (shown(hand)[2], to_call))
         self.assertTrue(0 <= reason["group"] < reason["groups"])
         self.assertIn(reason["note"], (None, "off_tree"))
         if reason["read"] is not None:
@@ -137,7 +142,7 @@ class TableBot(unittest.TestCase):
                 self.assertIn(name, ("bet", "raise"))
                 self.assertIsNotNone(limits)
                 self.assertTrue(limits[0] <= chips <= limits[1])
-                self.assertEqual(option["all_in"], chips == limits[1])
+                self.assertEqual(option["all_in"], chips - hand.bets[seat] == hand.stacks[seat])
                 self.assertEqual(name == "bet", to_call == 0 and hand.street != "preflop")
         chosen = options[reason["chosen"]]
         played = {"fold": "fold", "check": "call", "call": "call", "bet": "raise", "raise": "raise"}
@@ -146,7 +151,7 @@ class TableBot(unittest.TestCase):
             self.assertEqual(chosen["amount"], amount)
 
     def check_legal(self, hand, action, amount):
-        fold, _, limits = hand.legal_actions()
+        fold, limits = hand.legal_actions()[0], raise_range(hand)
         self.assertIn(action, ("fold", "call", "raise"))
         if action == "fold":
             self.assertTrue(fold)
@@ -156,11 +161,87 @@ class TableBot(unittest.TestCase):
         else:
             self.assertEqual(amount, 0)
 
-    def test_version_names_the_strategy_file(self):
-        with open(BOT, "rb") as file:
-            version = hashlib.sha1(file.read()).hexdigest()[:12]
-        self.assertEqual(self.trained.version, version)
-        self.assertEqual(self.trained.new_bot().version, version)
+    def test_version_names_the_strategy_files(self):
+        version = hashlib.sha1()
+        for stack in TRAINED_STACKS:
+            with open(DEPTHS / f"bot-{stack:03}.bin", "rb") as file:
+                version.update(file.read())
+        self.assertEqual(self.trained.version, version.hexdigest()[:12])
+        self.assertEqual(self.trained.new_bot().version, self.trained.version)
+
+    # Stacks of any size.
+
+    def test_it_plays_the_strategy_trained_nearest_to_the_smaller_stack(self):
+        self.assertEqual(list(self.trained.depths), TRAINED_STACKS)
+        for stacks, stack in [([200, 200], 200), ([350, 50], 60), ([50, 350], 60), ([45, 355], 40),
+                              ([260, 140], 160), ([393, 7], 8), ([397, 3], 3), ([1, 399], 2)]:
+            self.assertEqual(self.trained.depth(stacks).stack, stack, stacks)
+        bot = self.trained.new_bot(1)
+        bot.start_hand(1, [350, 50])
+        hand = holdem.Hand([350, 50], deck("7c 2d As Ah 9h 5s 3d Kc Qs"))
+        _, _, reason = bot.act(hand)
+        self.assertEqual(reason["depth"], 60)
+
+    def test_unequal_stacks_are_the_game_of_the_smaller_stack(self):
+        # When the smaller stack is one the bot trained for, two bots that play each other
+        # with any bigger stack on the other side stay on that strategy's tree all the way.
+        rng = random.Random(17)
+        for smaller in (2, 3, 4, 12, 40, 100):
+            depth = self.trained.depths[smaller]
+            bot, other = self.trained.new_bot(1), self.trained.new_bot(2)
+            for number in range(400):
+                stacks = [smaller, 400 - smaller] if number % 4 < 2 else [400 - smaller, smaller]
+                hand = holdem.Hand(stacks, rng.sample(holdem.DECK, 9))
+                seats = [bot, other] if number % 2 else [other, bot]
+                for seat, player in enumerate(seats):
+                    player.start_hand(seat, stacks)
+                path = []
+                while not hand.is_over:
+                    actor = seats[hand.player_to_act]
+                    action, amount, reason = actor.act(hand)
+                    self.check_legal(hand, action, amount)
+                    self.check_reason(reason, hand, action, amount)
+                    self.assertEqual((reason["depth"], reason["read"], reason["note"]), (smaller, None, None))
+                    if action == "raise":
+                        # Nobody bets more than the smaller stack.
+                        self.assertLessEqual(amount, smaller)
+                    seats[1 - hand.player_to_act].saw(hand, action, amount)
+                    moves = depth.game.decision(path)["moves"]
+                    path.append(moves.index((action, amount)))
+                    play(hand, action, amount)
+                    self.assertEqual((list(bot.path), list(other.path)), (path, path))
+                self.assertTrue(depth.game.is_over(path))
+                self.assertLessEqual(max(abs(payoff) for payoff in hand.payoffs()), smaller)
+
+    def test_with_any_stacks_a_random_opponent_never_makes_it_fail(self):
+        rng = random.Random(13)
+        bot = self.trained.new_bot(14)
+        played, decisions, off_tree = set(), 0, 0
+        for number in range(20_000):
+            # Half the hands have a short stack, down to a single chip.
+            smaller = rng.randint(1, 200) if number % 2 else round(math.exp(rng.uniform(0, math.log(40))))
+            stacks = [smaller, 400 - smaller]
+            rng.shuffle(stacks)
+            hand = holdem.Hand(stacks, rng.sample(holdem.DECK, 9))
+            seat = number // 2 % 2
+            bot.start_hand(seat, stacks)
+            played.add(bot.depth.stack)
+            while not hand.is_over:
+                if hand.player_to_act == seat:
+                    action, amount, reason = bot.act(hand)
+                    self.check_legal(hand, action, amount)
+                    self.check_reason(reason, hand, action, amount)
+                    self.assertEqual(reason["depth"], bot.depth.stack)
+                    decisions += 1
+                    off_tree += reason["note"] == "off_tree"
+                else:
+                    action, amount = random_action(hand, rng)
+                    bot.saw(hand, action, amount)
+                play(hand, action, amount)
+            self.assertLessEqual(max(abs(payoff) for payoff in hand.payoffs()), smaller)
+        self.assertEqual(played, set(TRAINED_STACKS))
+        self.assertGreater(decisions, 20_000)
+        self.assertGreater(off_tree, decisions // 50)
 
     def test_groups_run_from_weak_to_strong(self):
         for cards, group in [("Kd 2c As Ah", 168), ("Kd 2c 3c 2d", 0)]:
@@ -173,7 +254,7 @@ class TableBot(unittest.TestCase):
             bot, rng, seen = self.trained.new_bot(seed), random.Random(5), []
             for number in range(200):
                 hand = holdem.Hand([200, 200], rng.sample(holdem.DECK, 9))
-                bot.start_hand(number % 2)
+                bot.start_hand(number % 2, [200, 200])
                 while not hand.is_over:
                     if hand.player_to_act == number % 2:
                         action, amount, _ = bot.act(hand)
@@ -194,7 +275,7 @@ class TableBot(unittest.TestCase):
             hand = holdem.Hand([200, 200], rng.sample(holdem.DECK, 9))
             seats = [bot, other] if number % 2 else [other, bot]
             for seat, player in enumerate(seats):
-                player.start_hand(seat)
+                player.start_hand(seat, [200, 200])
             path = []
             while not hand.is_over:
                 actor = seats[hand.player_to_act]
@@ -203,13 +284,13 @@ class TableBot(unittest.TestCase):
                     self.assertIsNone(reason["read"])
                     self.assertIsNone(reason["note"])
                 seats[1 - hand.player_to_act].saw(hand, action, amount)
-                moves = self.trained.game.decision(path)["moves"]
+                moves = self.full.game.decision(path)["moves"]
                 path.append(moves.index((action, amount)))
                 play(hand, action, amount)
                 self.assertEqual(list(bot.path), path)
                 self.assertEqual(list(other.path), path)
                 self.assertIsNone(bot.read)
-            self.assertTrue(self.trained.game.is_over(path))
+            self.assertTrue(self.full.game.is_over(path))
 
     def test_random_opponent_never_makes_it_fail(self):
         rng = random.Random(3)
@@ -218,7 +299,7 @@ class TableBot(unittest.TestCase):
         for number in range(20_000):
             hand = holdem.Hand([200, 200], rng.sample(holdem.DECK, 9))
             seat = number % 2
-            bot.start_hand(seat)
+            bot.start_hand(seat, [200, 200])
             while not hand.is_over:
                 if hand.player_to_act == seat:
                     action, amount, reason = bot.act(hand)
@@ -299,7 +380,7 @@ class TableBot(unittest.TestCase):
 
     def test_a_raise_where_the_menu_offers_no_raise_is_a_call(self):
         bot, hand = self.new(0, "As Ah 7c 2d 9h 5s 3d Kc Qs")
-        spot = self.trained.spot((4,))  # The button went all-in in the reduced game.
+        spot = self.full.spot((4,))  # The button went all-in in the reduced game.
         self.assertEqual(spot.moves, [("fold", 0), ("call", 0)])
         play(hand, "raise", 100)  # but only to 100 at the table.
         reads = self.reads(spot, hand, 199, draws=10)
@@ -324,7 +405,7 @@ class TableBot(unittest.TestCase):
         play(hand, action, amount)
         # On the turn the reduced game catches up: the bot checked behind on the flop.
         self.opponent(bot, hand, "call")
-        self.assertEqual(bot.path[:len(path) + 1], path + (self.trained.spot(path).call,))
+        self.assertEqual(bot.path[:len(path) + 1], path + (self.full.spot(path).call,))
         _, _, reason = bot.act(hand)
         self.assertEqual((reason["street"], reason["note"]), ("turn", None))
 
@@ -365,14 +446,14 @@ class TableBot(unittest.TestCase):
         # of 13 into 12 costs little, and a strong enough hand calls it.
         bot, _ = self.after_open_and_call()
         facing_path = bot.path + (self.spot(bot).all_in,)
-        facing = self.trained.spot(facing_path)
+        facing = self.full.spot(facing_path)
         price = 13 / (25 + 13)
         taken = set("7c 2d 9h 5s 3d Kc Qs".split())
         for first, second in itertools.combinations(holdem.DECK, 2):
             if first in taken or second in taken:
                 continue
             bucket = self.trained.game.bucket([first, second], ["9h", "5s", "3d"])
-            fold = self.trained.strategy.probabilities(list(facing_path), bucket)[facing.fold]
+            fold = self.full.strategy.probabilities(list(facing_path), bucket)[facing.fold]
             if fold > 0.05 and self.trained.equity[1][bucket] >= price + 0.3:
                 break
         else:
